@@ -1,17 +1,14 @@
-import { Plugin, TFile, moment } from "obsidian";
+import { Plugin, TFile, Notice, moment } from "obsidian";
 import { DEFAULT_SETTINGS, PluginSettings, SettingTab } from "./settings";
 
 export default class FrontmatterAutoUpdater extends Plugin {
   settings!: PluginSettings;
-
-  // 防循环标记：记录正在被插件修改的文件路径
   private processing: Set<string> = new Set();
 
-  async onload() {
+  async onload(): Promise<void> {
     await this.loadSettings();
     this.addSettingTab(new SettingTab(this.app, this));
 
-    // 监听文件修改事件
     this.registerEvent(
       this.app.vault.on("modify", async (abstractFile) => {
         if (abstractFile instanceof TFile) {
@@ -19,33 +16,22 @@ export default class FrontmatterAutoUpdater extends Plugin {
         }
       })
     );
-
-    console.log("Frontmatter Auto Updater loaded");
   }
 
-  onunload() {
-    console.log("Frontmatter Auto Updater unloaded");
-  }
+  onunload(): void {}
 
   // ------------------------------------------------------------
   //  核心处理流程
   // ------------------------------------------------------------
 
   private async handleModify(file: TFile): Promise<void> {
-    // 1. 只处理 Markdown 文件
     if (file.extension !== "md") return;
-
-    // 2. 防循环：跳过插件自身正在修改的文件
     if (this.processing.has(file.path)) return;
-
-    // 3. 跳过忽略列表中的文件
     if (this.isIgnored(file)) return;
-
-    // 4. 读取文件内容并尝试更新
     await this.tryUpdate(file);
   }
 
-    private async tryUpdate(file: TFile): Promise<void> {
+  private async tryUpdate(file: TFile): Promise<void> {
     let content: string;
     try {
       const raw = await this.app.vault.cachedRead(file);
@@ -57,7 +43,6 @@ export default class FrontmatterAutoUpdater extends Plugin {
 
     const lines = content.split("\n");
 
-    // 检查 frontmatter 结构
     if (lines.length < 2 || (lines[0] ?? "").trim() !== "---") return;
 
     let endIndex = -1;
@@ -69,7 +54,6 @@ export default class FrontmatterAutoUpdater extends Plugin {
     }
     if (endIndex === -1) return;
 
-    // 查找目标字段
     const newDateValue = this.formatDate();
     let fieldFound = false;
 
@@ -93,15 +77,17 @@ export default class FrontmatterAutoUpdater extends Plugin {
       break;
     }
 
-    // 严格模式：字段不存在则不做任何操作
     if (!fieldFound) return;
 
-    // 写回文件
     const newContent = lines.join("\n");
 
     this.processing.add(file.path);
     try {
       await this.app.vault.modify(file, newContent);
+
+      if (this.settings.showNotice) {
+        this.showUpdateNotice(file);
+      }
     } catch (e) {
       console.error(`[Frontmatter Auto Updater] write failed: ${file.path}`, e);
     } finally {
@@ -111,25 +97,61 @@ export default class FrontmatterAutoUpdater extends Plugin {
     }
   }
 
+  // ------------------------------------------------------------
+  //  通知
+  // ------------------------------------------------------------
+
+  private showUpdateNotice(file: TFile): void {
+    const frag = document.createDocumentFragment();
+
+    // 第一行：插件名
+    const title = document.createElement("div");
+    title.textContent = "Frontmatter Auto Updater";
+    title.style.cssText =
+      "color: var(--text-accent); font-weight: 600; font-size: 11px; letter-spacing: 0.5px; margin-bottom: 2px;";
+    frag.appendChild(title);
+
+    // 第二行：文件名 + 字段名 + 状态
+    const line = document.createElement("div");
+    line.style.cssText = "display: flex; align-items: baseline; gap: 4px;";
+
+    const fileSpan = document.createElement("strong");
+    fileSpan.textContent = file.name;
+    line.appendChild(fileSpan);
+
+    const fieldSpan = document.createElement("span");
+    fieldSpan.textContent = ` "${this.settings.fieldName}"`;
+    fieldSpan.style.cssText =
+      "color: var(--text-accent); font-weight: 600;";
+    line.appendChild(fieldSpan);
+
+    const statusSpan = document.createElement("span");
+    statusSpan.textContent = " 已更新";
+    statusSpan.style.cssText =
+      "color: var(--color-green); font-weight: 600;";
+    line.appendChild(statusSpan);
+
+    frag.appendChild(line);
+
+    new Notice(frag, 4000);
+  }
 
   // ------------------------------------------------------------
-  //  忽略规则
+  //  忽略判断
   // ------------------------------------------------------------
 
   private isIgnored(file: TFile): boolean {
-    const folders = this.splitLines(this.settings.ignoreFolders);
-    for (const folder of folders) {
-      const normalized = folder.replace(/\/+$/, "");
+    for (const folder of this.settings.ignoreFolders) {
+      const normalized = folder.replace(/^\/+|\/+$/g, "");
       if (
-        file.path.startsWith(normalized + "/") ||
-        file.path === normalized
+        file.path === normalized ||
+        file.path.startsWith(normalized + "/")
       ) {
         return true;
       }
     }
 
-    const patterns = this.splitLines(this.settings.ignoreFiles);
-    for (const pattern of patterns) {
+    for (const pattern of this.settings.ignoreFiles) {
       if (this.globMatch(file.path, pattern)) {
         return true;
       }
@@ -138,25 +160,8 @@ export default class FrontmatterAutoUpdater extends Plugin {
     return false;
   }
 
-  private globMatch(path: string, pattern: string): boolean {
-    const regexStr = pattern
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*/g, "⟨DS⟩")
-      .replace(/\*/g, "[^/]*")
-      .replace(/⟨DS⟩/g, ".*")
-      .replace(/\?/g, "[^/]");
-    return new RegExp(`^${regexStr}$`).test(path);
-  }
-
-  private splitLines(text: string): string[] {
-    return text
-      .split("\n")
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
-  }
-
   // ------------------------------------------------------------
-  //  时间格式化
+  //  工具方法
   // ------------------------------------------------------------
 
   private formatDate(): string {
@@ -167,19 +172,47 @@ export default class FrontmatterAutoUpdater extends Plugin {
     return now.format(this.settings.dateFormat);
   }
 
+  private globMatch(fullPath: string, pattern: string): boolean {
+    const regexStr = pattern
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*\*/g, "⟨GLOBALLSTAR⟩")
+      .replace(/\*/g, "[^/]*")
+      .replace(/⟨GLOBALLSTAR⟩/g, ".*")
+      .replace(/\?/g, "[^/]");
+    return new RegExp(`^${regexStr}$`).test(fullPath);
+  }
+
   // ------------------------------------------------------------
   //  设置持久化
   // ------------------------------------------------------------
 
-  async loadSettings() {
-    this.settings = Object.assign(
-      {},
-      DEFAULT_SETTINGS,
-      (await this.loadData()) as Partial<PluginSettings>
-    );
+  async loadSettings(): Promise<void> {
+    const loaded = await this.loadData();
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
+
+    // 兼容旧版 string 格式
+    if (typeof this.settings.ignoreFolders === "string") {
+      this.settings.ignoreFolders = (
+        this.settings.ignoreFolders as unknown as string
+      )
+        .split("\n")
+        .filter((s: string) => s.trim());
+    } else if (!Array.isArray(this.settings.ignoreFolders)) {
+      this.settings.ignoreFolders = [];
+    }
+
+    if (typeof this.settings.ignoreFiles === "string") {
+      this.settings.ignoreFiles = (
+        this.settings.ignoreFiles as unknown as string
+      )
+        .split("\n")
+        .filter((s: string) => s.trim());
+    } else if (!Array.isArray(this.settings.ignoreFiles)) {
+      this.settings.ignoreFiles = [];
+    }
   }
 
-  async saveSettings() {
+  async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
   }
 }
