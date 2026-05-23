@@ -134,22 +134,23 @@ export default class FrontmatterAutoUpdater extends Plugin {
   // ------------------------------------------------------------
 
   private isIgnored(file: TFile): boolean {
-    for (const folder of this.settings.ignoreFolders) {
-      const normalized = folder.replace(/^\/+|\/+$/g, "");
-      if (
-        file.path === normalized ||
-        file.path.startsWith(normalized + "/")
-      ) {
-        return true;
+    for (const path of this.settings.ignorePaths) {
+      if (path.endsWith("/")) {
+        // 文件夹：前缀匹配
+        const normalized = path.replace(/\/+$/, "");
+        if (
+          file.path === normalized ||
+          file.path.startsWith(normalized + "/")
+        ) {
+          return true;
+        }
+      } else {
+        // 文件：精确匹配
+        if (file.path === path) {
+          return true;
+        }
       }
     }
-
-    for (const pattern of this.settings.ignoreFiles) {
-      if (file.path === pattern) {
-        return true;
-      }
-    }
-
     return false;
   }
 
@@ -170,36 +171,35 @@ export default class FrontmatterAutoUpdater extends Plugin {
   // ------------------------------------------------------------
 
   async loadSettings(): Promise<void> {
-    const loaded = await this.loadData();
+    const loaded = (await this.loadData()) || {};
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
 
-    // 兼容旧版 string 格式
-    if (typeof this.settings.ignoreFolders === "string") {
-      this.settings.ignoreFolders = (
-        this.settings.ignoreFolders as unknown as string
-      )
-        .split("\n")
-        .filter((s: string) => s.trim());
-    } else if (!Array.isArray(this.settings.ignoreFolders)) {
-      this.settings.ignoreFolders = [];
+    // 确保 ignorePaths 是数组
+    if (!Array.isArray(this.settings.ignorePaths)) {
+      this.settings.ignorePaths = [];
     }
 
-    if (typeof this.settings.ignoreFiles === "string") {
-      this.settings.ignoreFiles = (
-        this.settings.ignoreFiles as unknown as string
-      )
-        .split("\n")
-        .filter((s: string) => s.trim());
-    } else if (!Array.isArray(this.settings.ignoreFiles)) {
-      this.settings.ignoreFiles = [];
+    // 兼容旧版格式：将 ignoreFolders + ignoreFiles 合并为 ignorePaths
+    if (
+      Array.isArray(loaded.ignoreFolders) ||
+      Array.isArray(loaded.ignoreFiles)
+    ) {
+      const oldFolders = (
+        Array.isArray(loaded.ignoreFolders) ? loaded.ignoreFolders : []
+      ).map((f: string) => (f.endsWith("/") ? f : f + "/"));
+      const oldFiles = Array.isArray(loaded.ignoreFiles)
+        ? loaded.ignoreFiles
+        : [];
+
+      const merged = new Set(this.settings.ignorePaths);
+      for (const f of oldFolders) merged.add(f);
+      for (const f of oldFiles) merged.add(f);
+      this.settings.ignorePaths = [...merged];
     }
 
-    // 清理旧版 glob 模式残留数据
-    this.settings.ignoreFolders = this.settings.ignoreFolders.filter(
-      (s) => !/[*?]/.test(s)
-    );
-    this.settings.ignoreFiles = this.settings.ignoreFiles.filter(
-      (s) => !/[*?]/.test(s)
+    // 清理旧版 glob 模式残留
+    this.settings.ignorePaths = this.settings.ignorePaths.filter(
+      (s: string) => !/[*?]/.test(s)
     );
   }
 

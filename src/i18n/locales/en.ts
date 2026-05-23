@@ -15,22 +15,18 @@ export const en: Record<string, string> = {
   "setting-showNotice-desc":
     "Show a notification when a frontmatter field is updated.",
 
-  // Settings - ignore folders
-  "setting-ignoreFolders": "Ignored Folders",
-  "setting-ignoreFolders-desc":
-    "Select from dropdown or type a path, then click + to add.",
-
-  // Settings - ignore files
-  "setting-ignoreFiles": "Ignored Files",
-  "setting-ignoreFiles-desc":
-    "Select from dropdown or type a path, then click + to add.",
+  // Settings - ignore
+  "setting-ignore": "Ignored Items",
+  "setting-ignore-desc":
+    "Select from dropdown or type a path, then click + to add. Folders are shown in bold.",
 
   // Placeholders
-  "placeholder-folderPath": "Enter folder path...",
-  "placeholder-filePath": "Enter file path...",
+  "placeholder-path": "Enter path...",
 
   // Dropdown
   "dropdown-empty": "No ignored items",
+  "dropdown-section-folders": "Folders",
+  "dropdown-section-files": "Files",
 
   // Notice
   "notice-updated": "Updated",

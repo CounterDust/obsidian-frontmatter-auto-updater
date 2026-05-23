@@ -12,20 +12,17 @@ export const zh: Record<string, string> = {
   "setting-showNotice": "更新通知",
   "setting-showNotice-desc": "当 frontmatter 字段更新时，显示通知消息。",
 
-  // Settings - ignore folders
-  "setting-ignoreFolders": "忽略文件夹",
-  "setting-ignoreFolders-desc": "从下拉列表选择或输入路径，点击 + 添加。",
-
-  // Settings - ignore files
-  "setting-ignoreFiles": "忽略文件",
-  "setting-ignoreFiles-desc": "从下拉列表选择或输入路径，点击 + 添加。",
+  // Settings - ignore
+  "setting-ignore": "忽略列表",
+  "setting-ignore-desc": "从下拉列表选择或输入路径，点击 + 添加。文件夹以粗体显示。",
 
   // Placeholders
-  "placeholder-folderPath": "输入文件夹路径...",
-  "placeholder-filePath": "输入文件路径...",
+  "placeholder-path": "输入路径...",
 
   // Dropdown
   "dropdown-empty": "暂无忽略项",
+  "dropdown-section-folders": "文件夹",
+  "dropdown-section-files": "文件",
 
   // Notice
   "notice-updated": "已更新",
