@@ -1,99 +1,185 @@
-import {App, Editor, MarkdownView, Modal, Notice, Plugin} from 'obsidian';
-import {DEFAULT_SETTINGS, MyPluginSettings, SampleSettingTab} from "./settings";
+import { Plugin, TFile, moment } from "obsidian";
+import { DEFAULT_SETTINGS, PluginSettings, SettingTab } from "./settings";
 
-// Remember to rename these classes and interfaces!
+export default class FrontmatterAutoUpdater extends Plugin {
+  settings!: PluginSettings;
 
-export default class MyPlugin extends Plugin {
-	settings: MyPluginSettings;
+  // 防循环标记：记录正在被插件修改的文件路径
+  private processing: Set<string> = new Set();
 
-	async onload() {
-		await this.loadSettings();
+  async onload() {
+    await this.loadSettings();
+    this.addSettingTab(new SettingTab(this.app, this));
 
-		// This creates an icon in the left ribbon.
-		this.addRibbonIcon('dice', 'Sample', (evt: MouseEvent) => {
-			// Called when the user clicks the icon.
-			new Notice('This is a notice!');
-		});
+    // 监听文件修改事件
+    this.registerEvent(
+      this.app.vault.on("modify", async (abstractFile) => {
+        if (abstractFile instanceof TFile) {
+          await this.handleModify(abstractFile);
+        }
+      })
+    );
 
-		// This adds a status bar item to the bottom of the app. Does not work on mobile apps.
-		const statusBarItemEl = this.addStatusBarItem();
-		statusBarItemEl.setText('Status bar text');
+    console.log("Frontmatter Auto Updater loaded");
+  }
 
-		// This adds a simple command that can be triggered anywhere
-		this.addCommand({
-			id: 'open-modal-simple',
-			name: 'Open modal (simple)',
-			callback: () => {
-				new SampleModal(this.app).open();
-			}
-		});
-		// This adds an editor command that can perform some operation on the current editor instance
-		this.addCommand({
-			id: 'replace-selected',
-			name: 'Replace selected content',
-			editorCallback: (editor: Editor, view: MarkdownView) => {
-				editor.replaceSelection('Sample editor command');
-			}
-		});
-		// This adds a complex command that can check whether the current state of the app allows execution of the command
-		this.addCommand({
-			id: 'open-modal-complex',
-			name: 'Open modal (complex)',
-			checkCallback: (checking: boolean) => {
-				// Conditions to check
-				const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
-				if (markdownView) {
-					// If checking is true, we're simply "checking" if the command can be run.
-					// If checking is false, then we want to actually perform the operation.
-					if (!checking) {
-						new SampleModal(this.app).open();
-					}
+  onunload() {
+    console.log("Frontmatter Auto Updater unloaded");
+  }
 
-					// This command will only show up in Command Palette when the check function returns true
-					return true;
-				}
-				return false;
-			}
-		});
+  // ------------------------------------------------------------
+  //  核心处理流程
+  // ------------------------------------------------------------
 
-		// This adds a settings tab so the user can configure various aspects of the plugin
-		this.addSettingTab(new SampleSettingTab(this.app, this));
+  private async handleModify(file: TFile): Promise<void> {
+    // 1. 只处理 Markdown 文件
+    if (file.extension !== "md") return;
 
-		// If the plugin hooks up any global DOM events (on parts of the app that doesn't belong to this plugin)
-		// Using this function will automatically remove the event listener when this plugin is disabled.
-		this.registerDomEvent(document, 'click', (evt: MouseEvent) => {
-			new Notice("Click");
-		});
+    // 2. 防循环：跳过插件自身正在修改的文件
+    if (this.processing.has(file.path)) return;
 
-		// When registering intervals, this function will automatically clear the interval when the plugin is disabled.
-		this.registerInterval(window.setInterval(() => console.log('setInterval'), 5 * 60 * 1000));
+    // 3. 跳过忽略列表中的文件
+    if (this.isIgnored(file)) return;
 
-	}
+    // 4. 读取文件内容并尝试更新
+    await this.tryUpdate(file);
+  }
 
-	onunload() {
-	}
+    private async tryUpdate(file: TFile): Promise<void> {
+    let content: string;
+    try {
+      const raw = await this.app.vault.cachedRead(file);
+      if (raw === undefined) return;
+      content = raw;
+    } catch {
+      return;
+    }
 
-	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData() as Partial<MyPluginSettings>);
-	}
+    const lines = content.split("\n");
 
-	async saveSettings() {
-		await this.saveData(this.settings);
-	}
-}
+    // 检查 frontmatter 结构
+    if (lines.length < 2 || (lines[0] ?? "").trim() !== "---") return;
 
-class SampleModal extends Modal {
-	constructor(app: App) {
-		super(app);
-	}
+    let endIndex = -1;
+    for (let i = 1; i < lines.length; i++) {
+      if ((lines[i] ?? "").trim() === "---") {
+        endIndex = i;
+        break;
+      }
+    }
+    if (endIndex === -1) return;
 
-	onOpen() {
-		let {contentEl} = this;
-		contentEl.setText('Woah!');
-	}
+    // 查找目标字段
+    const newDateValue = this.formatDate();
+    let fieldFound = false;
 
-	onClose() {
-		const {contentEl} = this;
-		contentEl.empty();
-	}
+    for (let i = 1; i < endIndex; i++) {
+      const line = lines[i] ?? "";
+      const match = line.match(/^(\s*)([\w-]+)(\s*:\s*)(.*)/);
+      if (!match) continue;
+
+      const indent = match[1] ?? "";
+      const key = match[2] ?? "";
+      const separator = match[3] ?? ": ";
+      const rawValue = match[4] ?? "";
+
+      if (key !== this.settings.fieldName) continue;
+
+      fieldFound = true;
+      const currentValue = rawValue.replace(/^['"]|['"]$/g, "").trim();
+      if (currentValue === newDateValue) return;
+
+      lines[i] = `${indent}${key}${separator}${newDateValue}`;
+      break;
+    }
+
+    // 严格模式：字段不存在则不做任何操作
+    if (!fieldFound) return;
+
+    // 写回文件
+    const newContent = lines.join("\n");
+
+    this.processing.add(file.path);
+    try {
+      await this.app.vault.modify(file, newContent);
+    } catch (e) {
+      console.error(`[Frontmatter Auto Updater] write failed: ${file.path}`, e);
+    } finally {
+      setTimeout(() => {
+        this.processing.delete(file.path);
+      }, 200);
+    }
+  }
+
+
+  // ------------------------------------------------------------
+  //  忽略规则
+  // ------------------------------------------------------------
+
+  private isIgnored(file: TFile): boolean {
+    const folders = this.splitLines(this.settings.ignoreFolders);
+    for (const folder of folders) {
+      const normalized = folder.replace(/\/+$/, "");
+      if (
+        file.path.startsWith(normalized + "/") ||
+        file.path === normalized
+      ) {
+        return true;
+      }
+    }
+
+    const patterns = this.splitLines(this.settings.ignoreFiles);
+    for (const pattern of patterns) {
+      if (this.globMatch(file.path, pattern)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private globMatch(path: string, pattern: string): boolean {
+    const regexStr = pattern
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*\*/g, "⟨DS⟩")
+      .replace(/\*/g, "[^/]*")
+      .replace(/⟨DS⟩/g, ".*")
+      .replace(/\?/g, "[^/]");
+    return new RegExp(`^${regexStr}$`).test(path);
+  }
+
+  private splitLines(text: string): string[] {
+    return text
+      .split("\n")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
+
+  // ------------------------------------------------------------
+  //  时间格式化
+  // ------------------------------------------------------------
+
+  private formatDate(): string {
+    const now = moment();
+    if (this.settings.dateFormat === "unix") {
+      return String(now.unix());
+    }
+    return now.format(this.settings.dateFormat);
+  }
+
+  // ------------------------------------------------------------
+  //  设置持久化
+  // ------------------------------------------------------------
+
+  async loadSettings() {
+    this.settings = Object.assign(
+      {},
+      DEFAULT_SETTINGS,
+      (await this.loadData()) as Partial<PluginSettings>
+    );
+  }
+
+  async saveSettings() {
+    await this.saveData(this.settings);
+  }
 }

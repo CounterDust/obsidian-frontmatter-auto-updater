@@ -1,36 +1,107 @@
-import {App, PluginSettingTab, Setting} from "obsidian";
-import MyPlugin from "./main";
+import { App, PluginSettingTab, Setting, moment } from "obsidian";
+import type FrontmatterAutoUpdater from "./main";
 
-export interface MyPluginSettings {
-	mySetting: string;
+// ================================================================
+//  类型定义
+// ================================================================
+
+export interface PluginSettings {
+  fieldName: string;
+  dateFormat: string;
+  ignoreFolders: string;
+  ignoreFiles: string;
 }
 
-export const DEFAULT_SETTINGS: MyPluginSettings = {
-	mySetting: 'default'
-}
+export const DEFAULT_SETTINGS: PluginSettings = {
+  fieldName: "update_date",
+  dateFormat: "YYYY-MM-DD HH:mm",
+  ignoreFolders: "",
+  ignoreFiles: "",
+};
 
-export class SampleSettingTab extends PluginSettingTab {
-	plugin: MyPlugin;
+// 预设的时间格式选项
+const DATE_FORMAT_OPTIONS: Record<string, string> = {
+  "YYYY-MM-DD": "YYYY-MM-DD",
+  "YYYY-MM-DD HH:mm": "YYYY-MM-DD HH:mm",
+  "YYYY-MM-DD HH:mm:ss": "YYYY-MM-DD HH:mm:ss",
+  unix: "Unix 时间戳（秒）",
+};
 
-	constructor(app: App, plugin: MyPlugin) {
-		super(app, plugin);
-		this.plugin = plugin;
-	}
+// ================================================================
+//  设置面板
+// ================================================================
 
-	display(): void {
-		const {containerEl} = this;
+export class SettingTab extends PluginSettingTab {
+  plugin: FrontmatterAutoUpdater;
 
-		containerEl.empty();
+  constructor(app: App, plugin: FrontmatterAutoUpdater) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
 
-		new Setting(containerEl)
-			.setName('Settings #1')
-			.setDesc('It\'s a secret')
-			.addText(text => text
-				.setPlaceholder('Enter your secret')
-				.setValue(this.plugin.settings.mySetting)
-				.onChange(async (value) => {
-					this.plugin.settings.mySetting = value;
-					await this.plugin.saveSettings();
-				}));
-	}
+  display(): void {
+    const { containerEl } = this;
+    containerEl.empty();
+
+    containerEl.createEl("h2", { text: "Frontmatter Auto Updater" });
+
+    // --- 字段名 ---
+    new Setting(containerEl)
+      .setName("字段名")
+      .setDesc("需要在保存时自动更新的 YAML 字段名。")
+      .addText((text) =>
+        text
+          .setPlaceholder("update_date")
+          .setValue(this.plugin.settings.fieldName)
+          .onChange(async (value) => {
+            this.plugin.settings.fieldName = value.trim();
+            await this.plugin.saveSettings();
+          })
+      );
+
+    // --- 时间格式 ---
+    new Setting(containerEl)
+      .setName("时间格式")
+      .setDesc("选择写入 frontmatter 的时间戳格式。")
+      .addDropdown((dropdown) => {
+        for (const [value, label] of Object.entries(DATE_FORMAT_OPTIONS)) {
+          dropdown.addOption(value, label);
+        }
+        dropdown.setValue(this.plugin.settings.dateFormat);
+        dropdown.onChange(async (value) => {
+          this.plugin.settings.dateFormat = value;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    // --- 忽略文件夹 ---
+    new Setting(containerEl)
+      .setName("忽略文件夹")
+      .setDesc("每行一个文件夹路径，这些文件夹中的笔记不会被更新。")
+      .addTextArea((text) =>
+        text
+          .setPlaceholder("templates\narchive")
+          .setValue(this.plugin.settings.ignoreFolders)
+          .onChange(async (value) => {
+            this.plugin.settings.ignoreFolders = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    // --- 忽略文件 ---
+    new Setting(containerEl)
+      .setName("忽略文件")
+      .setDesc(
+        "每行一个 glob 模式，匹配的文件不会被更新。支持 * 和 **。"
+      )
+      .addTextArea((text) =>
+        text
+          .setPlaceholder("**/template/*.md\ndraft-*.md")
+          .setValue(this.plugin.settings.ignoreFiles)
+          .onChange(async (value) => {
+            this.plugin.settings.ignoreFiles = value;
+            await this.plugin.saveSettings();
+          })
+      );
+  }
 }
