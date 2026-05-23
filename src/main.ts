@@ -20,10 +20,6 @@ export default class FrontmatterAutoUpdater extends Plugin {
 
   onunload(): void {}
 
-  // ------------------------------------------------------------
-  //  核心处理流程
-  // ------------------------------------------------------------
-
   private async handleModify(file: TFile): Promise<void> {
     if (file.extension !== "md") return;
     if (this.processing.has(file.path)) return;
@@ -42,7 +38,6 @@ export default class FrontmatterAutoUpdater extends Plugin {
     }
 
     const lines = content.split("\n");
-
     if (lines.length < 2 || (lines[0] ?? "").trim() !== "---") return;
 
     let endIndex = -1;
@@ -104,31 +99,28 @@ export default class FrontmatterAutoUpdater extends Plugin {
   private showUpdateNotice(file: TFile): void {
     const frag = document.createDocumentFragment();
 
-    // 第一行：插件名
     const title = document.createElement("div");
-    title.textContent = "Frontmatter Auto Updater";
     title.style.cssText =
-      "color: var(--text-accent); font-weight: 600; font-size: 11px; letter-spacing: 0.5px; margin-bottom: 2px;";
+      "color: #8b8b8b; font-weight: 600; font-size: 11px; letter-spacing: 0.5px; margin-bottom: 2px;";
+    title.textContent = "Frontmatter Auto Updater：";
     frag.appendChild(title);
 
-    // 第二行：文件名 + 字段名 + 状态
     const line = document.createElement("div");
     line.style.cssText = "display: flex; align-items: baseline; gap: 4px;";
 
     const fileSpan = document.createElement("strong");
     fileSpan.textContent = file.name;
+    fileSpan.style.cssText = "color: #e0e0e0;";
     line.appendChild(fileSpan);
 
     const fieldSpan = document.createElement("span");
     fieldSpan.textContent = ` "${this.settings.fieldName}"`;
-    fieldSpan.style.cssText =
-      "color: var(--text-accent); font-weight: 600;";
+    fieldSpan.style.cssText = "color: #7eb8da; font-weight: 600;";
     line.appendChild(fieldSpan);
 
     const statusSpan = document.createElement("span");
     statusSpan.textContent = " 已更新";
-    statusSpan.style.cssText =
-      "color: var(--color-green); font-weight: 600;";
+    statusSpan.style.cssText = "color: #6bc46d; font-weight: 600;";
     line.appendChild(statusSpan);
 
     frag.appendChild(line);
@@ -190,7 +182,6 @@ export default class FrontmatterAutoUpdater extends Plugin {
     const loaded = await this.loadData();
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
 
-    // 兼容旧版 string 格式
     if (typeof this.settings.ignoreFolders === "string") {
       this.settings.ignoreFolders = (
         this.settings.ignoreFolders as unknown as string
