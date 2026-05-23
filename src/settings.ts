@@ -199,13 +199,11 @@ export class SettingTab extends PluginSettingTab {
         return;
       }
 
-      // 胶囊容器
       const pillsContainer = listEl.createDiv();
       pillsContainer.style.cssText =
         "display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0;";
 
       for (const item of items) {
-        // 单个胶囊
         const pill = pillsContainer.createDiv();
         pill.style.cssText = [
           "display: inline-flex",
@@ -221,12 +219,10 @@ export class SettingTab extends PluginSettingTab {
           "transition: background 0.15s ease",
         ].join("; ");
 
-        // 路径文字
         const label = pill.createSpan({ text: item });
         label.style.cssText =
           "max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;";
 
-        // × 删除按钮
         const delBtn = pill.createEl("button");
         delBtn.textContent = "×";
         delBtn.style.cssText = [
@@ -286,7 +282,7 @@ export class SettingTab extends PluginSettingTab {
     // --- 添加逻辑 ---
     const addItem = async (value: string): Promise<void> => {
       const trimmed = value.trim();
-      if (!trimmed || items.includes(trimmed)) return;
+      if (!trimmed || trimmed === "/" || items.includes(trimmed)) return;
       items.push(trimmed);
       input.value = "";
       await this.plugin.saveSettings();
@@ -449,13 +445,17 @@ export class SettingTab extends PluginSettingTab {
   }
 
   // ------------------------------------------------------------
-  //  路径扫描
+  //  路径扫描（过滤掉 vault 根目录）
   // ------------------------------------------------------------
 
   private scanFolderPaths(): string[] {
     return this.app.vault
       .getAllLoadedFiles()
-      .filter((f) => f instanceof TFolder)
+      .filter(
+        (f) =>
+          f instanceof TFolder &&
+          f.path.replace(/^\/+$/, "").length > 0
+      )
       .map((f) => f.path);
   }
 
