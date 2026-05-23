@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting, TFolder } from "obsidian";
+import { App, PluginSettingTab, Setting, TFolder, setIcon } from "obsidian";
 import type FrontmatterAutoUpdater from "./main";
 import { t } from "./i18n";
 
@@ -77,10 +77,7 @@ function buildTree(paths: string[]): TreeNode[] {
     }
   }
 
-  // 每层排序：文件夹在前，文件在后，各自按名称排序
   sortTreeNodes(root);
-
-  // 标记冗余
   markRedundancy(root, []);
 
   return root;
@@ -96,9 +93,6 @@ function sortTreeNodes(nodes: TreeNode[]): void {
   }
 }
 
-/**
- * 标记冗余项：如果某个祖先文件夹在列表中，则当前节点冗余
- */
 function markRedundancy(
   nodes: TreeNode[],
   ancestorFolderPaths: string[]
@@ -144,7 +138,7 @@ function renderTreeNodes(
       row.style.background = "";
     });
 
-    // 左侧：箭头 + 名称
+    // 左侧：箭头 + 图标 + 名称 + 标签
     const left = row.createDiv();
     left.style.cssText =
       "display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;";
@@ -155,25 +149,48 @@ function renderTreeNodes(
         "font-size: 7px; color: var(--text-muted); flex-shrink: 0;";
     }
 
+    // ── 冗余项：官方警告图标 ──
+    if (node.isExplicit && node.isRedundant) {
+      const warnIcon = left.createSpan();
+      setIcon(warnIcon, "alert-circle");
+      warnIcon.style.cssText = [
+        "display: flex",
+        "align-items: center",
+        "flex-shrink: 0",
+        "color: var(--text-error)",
+      ].join("; ");
+    }
+
     const nameSpan = left.createSpan({ text: node.name });
     nameSpan.title = node.fullPath;
 
     if (!node.isExplicit) {
-      // 隐式中间节点（路径上下文，不在忽略列表中）
+      // 隐式中间节点
       nameSpan.style.cssText =
         "font-family: var(--font-monospace); font-size: 12px; color: var(--text-muted); font-style: italic;";
     } else if (node.isRedundant) {
-      // 冗余项
-      row.style.opacity = "0.5";
+      // ── 冗余项：名称用错误色，无删除线 ──
       nameSpan.style.cssText = [
         "font-family: var(--font-monospace)",
         "font-size: 13px",
-        "text-decoration: line-through",
-        "color: var(--text-faint)",
-        node.isFolder ? "font-weight: 600" : "",
-      ]
-        .filter(Boolean)
-        .join("; ");
+        "color: var(--text-error)",
+        "font-weight: 600",
+      ].join("; ");
+
+      // ── 冗余项：描边标签 ──
+      const badge = left.createSpan({ text: t("tag-redundant") });
+      badge.style.cssText = [
+        "font-size: 10px",
+        "font-weight: 700",
+        "letter-spacing: 0.3px",
+        "padding: 1px 6px",
+        "border-radius: 3px",
+        "border: 1px solid var(--text-error)",
+        "color: var(--text-error)",
+        "background: transparent",
+        "line-height: 1.5",
+        "flex-shrink: 0",
+      ].join("; ");
     } else {
       // 正常项
       nameSpan.style.cssText = [
@@ -186,26 +203,18 @@ function renderTreeNodes(
         .join("; ");
     }
 
-    // 右侧：删除按钮（仅限显式节点）
+    // ── 删除按钮：官方 trash 图标 + clickable-icon ──
     if (node.isExplicit) {
       const delBtn = row.createEl("button");
-      delBtn.textContent = "×";
-      delBtn.style.cssText = [
-        "background: none",
-        "border: none",
-        "cursor: pointer",
-        "color: var(--text-muted)",
-        "font-size: 14px",
-        "padding: 0 4px",
-        "flex-shrink: 0",
-        "transition: color 0.15s ease",
-      ].join("; ");
+      setIcon(delBtn, "trash");
+      delBtn.classList.add("clickable-icon");
+      delBtn.setAttribute("aria-label", "Remove");
 
       delBtn.addEventListener("mouseenter", () => {
-        delBtn.style.color = "var(--text-normal)";
+        delBtn.style.color = "var(--text-error)";
       });
       delBtn.addEventListener("mouseleave", () => {
-        delBtn.style.color = "var(--text-muted)";
+        delBtn.style.color = "";
       });
       delBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -344,10 +353,12 @@ export class SettingTab extends PluginSettingTab {
     input.placeholder = placeholder;
     input.style.flex = "1";
 
-    const addBtn = inputSetting.controlEl.createEl("button");
-    addBtn.textContent = "+";
-    addBtn.style.cssText =
-      "width: 32px; height: 32px; flex-shrink: 0; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center;";
+    // ── 官方 Add 按钮 ──
+    inputSetting.addButton((btn) => {
+      btn.setIcon("plus").setTooltip("Add").onClick(() => {
+        addItem(input.value);
+      });
+    });
 
     // ④ 列表 Setting
     const listSetting = new Setting(containerEl);
@@ -426,7 +437,6 @@ export class SettingTab extends PluginSettingTab {
       let trimmed = value.trim();
       if (!trimmed || trimmed === "/") return;
 
-      // 自动检测文件夹：如果加 / 后匹配已知文件夹路径，自动补全
       if (!trimmed.endsWith("/")) {
         const asFolder = trimmed + "/";
         if (allPaths.includes(asFolder)) {
@@ -442,11 +452,6 @@ export class SettingTab extends PluginSettingTab {
       renderList();
       closeDropdown();
     };
-
-    const onAddBtnClick = (): void => {
-      addItem(input.value);
-    };
-    addBtn.addEventListener("click", onAddBtnClick);
 
     // --- 构建下拉选项 ---
     const createDropdownOption = (
@@ -467,10 +472,20 @@ export class SettingTab extends PluginSettingTab {
       ].join("; ");
 
       if (isFolder) {
+        const folderIcon = opt.createSpan();
+        setIcon(folderIcon, "folder");
+        folderIcon.style.cssText =
+          "display: flex; align-items: center; margin-right: 6px; color: var(--text-muted); flex-shrink: 0;";
+
         const span = opt.createSpan({ text: fullPath });
         span.style.cssText =
           "font-family: var(--font-monospace); font-weight: 600; color: var(--text-normal);";
       } else {
+        const fileIcon = opt.createSpan();
+        setIcon(fileIcon, "file-text");
+        fileIcon.style.cssText =
+          "display: flex; align-items: center; margin-right: 6px; color: var(--text-muted); flex-shrink: 0;";
+
         const lastSlash = fullPath.lastIndexOf("/");
         if (lastSlash > 0) {
           const dirPart = fullPath.substring(0, lastSlash + 1);
@@ -531,21 +546,18 @@ export class SettingTab extends PluginSettingTab {
       positionDropdown();
       dropdownEl.style.display = "block";
 
-      // 文件夹部分
       if (filteredFolders.length > 0) {
         for (const folder of filteredFolders) {
           createDropdownOption(dropdownEl, folder, true);
         }
       }
 
-      // 分隔线
       if (filteredFolders.length > 0 && filteredFiles.length > 0) {
         const divider = dropdownEl.createDiv();
         divider.style.cssText =
           "height: 1px; background: var(--background-modifier-border); margin: 4px 8px;";
       }
 
-      // 文件部分
       if (filteredFiles.length > 0) {
         for (const file of filteredFiles) {
           createDropdownOption(dropdownEl, file, false);
@@ -579,7 +591,6 @@ export class SettingTab extends PluginSettingTab {
       input.removeEventListener("input", onInput);
       input.removeEventListener("blur", onBlur);
       input.removeEventListener("keydown", onKeydown);
-      addBtn.removeEventListener("click", onAddBtnClick);
       dropdownEl.remove();
     });
   }

@@ -24,6 +24,9 @@ export const zh: Record<string, string> = {
   "dropdown-section-folders": "文件夹",
   "dropdown-section-files": "文件",
 
+  // Tags
+  "tag-redundant": "冗余",
+
   // Notice
   "notice-updated": "已更新",
 };

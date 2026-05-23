@@ -28,6 +28,9 @@ export const en: Record<string, string> = {
   "dropdown-section-folders": "Folders",
   "dropdown-section-files": "Files",
 
+  // Tags
+  "tag-redundant": "Redundant",
+
   // Notice
   "notice-updated": "Updated",
 };
