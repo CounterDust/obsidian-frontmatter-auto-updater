@@ -18,12 +18,12 @@ export const en: Record<string, string> = {
   // Settings - ignore folders
   "setting-ignoreFolders": "Ignored Folders",
   "setting-ignoreFolders-desc":
-    "Enter a path or glob pattern (supports * and **), select from dropdown or click + to add.",
+    "Select from dropdown or type a path, then click + to add.",
 
   // Settings - ignore files
   "setting-ignoreFiles": "Ignored Files",
   "setting-ignoreFiles-desc":
-    "Enter a path or glob pattern (supports * and **), select from dropdown or click + to add.",
+    "Select from dropdown or type a path, then click + to add.",
 
   // Placeholders
   "placeholder-folderPath": "Enter folder path...",
@@ -31,7 +31,6 @@ export const en: Record<string, string> = {
 
   // Dropdown
   "dropdown-empty": "No ignored items",
-  "dropdown-globPrefix": "Add glob pattern: ",
 
   // Notice
   "notice-updated": "Updated",

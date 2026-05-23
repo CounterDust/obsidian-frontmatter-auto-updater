@@ -145,7 +145,7 @@ export default class FrontmatterAutoUpdater extends Plugin {
     }
 
     for (const pattern of this.settings.ignoreFiles) {
-      if (this.globMatch(file.path, pattern)) {
+      if (file.path === pattern) {
         return true;
       }
     }
@@ -165,16 +165,6 @@ export default class FrontmatterAutoUpdater extends Plugin {
     return now.format(this.settings.dateFormat);
   }
 
-  private globMatch(fullPath: string, pattern: string): boolean {
-    const regexStr = pattern
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*/g, "⟨GLOBALLSTAR⟩")
-      .replace(/\*/g, "[^/]*")
-      .replace(/⟨GLOBALLSTAR⟩/g, ".*")
-      .replace(/\?/g, "[^/]");
-    return new RegExp(`^${regexStr}$`).test(fullPath);
-  }
-
   // ------------------------------------------------------------
   //  设置持久化
   // ------------------------------------------------------------
@@ -183,6 +173,7 @@ export default class FrontmatterAutoUpdater extends Plugin {
     const loaded = await this.loadData();
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
 
+    // 兼容旧版 string 格式
     if (typeof this.settings.ignoreFolders === "string") {
       this.settings.ignoreFolders = (
         this.settings.ignoreFolders as unknown as string
@@ -202,6 +193,14 @@ export default class FrontmatterAutoUpdater extends Plugin {
     } else if (!Array.isArray(this.settings.ignoreFiles)) {
       this.settings.ignoreFiles = [];
     }
+
+    // 清理旧版 glob 模式残留数据
+    this.settings.ignoreFolders = this.settings.ignoreFolders.filter(
+      (s) => !/[*?]/.test(s)
+    );
+    this.settings.ignoreFiles = this.settings.ignoreFiles.filter(
+      (s) => !/[*?]/.test(s)
+    );
   }
 
   async saveSettings(): Promise<void> {

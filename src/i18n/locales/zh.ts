@@ -14,13 +14,11 @@ export const zh: Record<string, string> = {
 
   // Settings - ignore folders
   "setting-ignoreFolders": "忽略文件夹",
-  "setting-ignoreFolders-desc":
-    "输入路径或 glob 模式（支持 * 和 **），从下拉列表选择或输入后点击 + 添加。",
+  "setting-ignoreFolders-desc": "从下拉列表选择或输入路径，点击 + 添加。",
 
   // Settings - ignore files
   "setting-ignoreFiles": "忽略文件",
-  "setting-ignoreFiles-desc":
-    "输入路径或 glob 模式（支持 * 和 **），从下拉列表选择或输入后点击 + 添加。",
+  "setting-ignoreFiles-desc": "从下拉列表选择或输入路径，点击 + 添加。",
 
   // Placeholders
   "placeholder-folderPath": "输入文件夹路径...",
@@ -28,7 +26,6 @@ export const zh: Record<string, string> = {
 
   // Dropdown
   "dropdown-empty": "暂无忽略项",
-  "dropdown-globPrefix": "添加 glob 模式: ",
 
   // Notice
   "notice-updated": "已更新",

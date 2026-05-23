@@ -354,45 +354,15 @@ export class SettingTab extends PluginSettingTab {
           .slice(0, 10);
       }
 
-      const hasGlob = /[*?]/.test(rawValue);
-      const globPattern: string | null =
-        hasGlob && rawValue && !items.includes(rawValue) ? rawValue : null;
-
       dropdownEl.empty();
 
-      if (filtered.length === 0 && !globPattern) {
+      if (filtered.length === 0) {
         dropdownEl.style.display = "none";
         return;
       }
 
       positionDropdown();
       dropdownEl.style.display = "block";
-
-      if (globPattern) {
-        const opt = dropdownEl.createDiv();
-        opt.style.cssText = [
-          "padding: 6px 10px",
-          "margin: 2px 4px",
-          "border-radius: 4px",
-          "cursor: pointer",
-          "font-size: 13px",
-          "color: var(--text-accent)",
-          "font-style: italic",
-          "font-weight: 600",
-          "transition: background 0.1s ease",
-        ].join("; ");
-        opt.textContent = `${t("dropdown-globPrefix")}${globPattern}`;
-        opt.addEventListener("mouseenter", () => {
-          opt.style.background = "var(--background-modifier-hover)";
-        });
-        opt.addEventListener("mouseleave", () => {
-          opt.style.background = "";
-        });
-        opt.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          addItem(globPattern);
-        });
-      }
 
       for (let i = 0; i < filtered.length; i++) {
         const path = filtered[i] ?? "";
