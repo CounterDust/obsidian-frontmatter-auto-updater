@@ -35,11 +35,7 @@ const DATE_FORMAT_OPTIONS: Record<string, string> = {
 export class SettingTab extends PluginSettingTab {
   plugin: FrontmatterAutoUpdater;
   private _cleanup: (() => void)[] = [];
-
-  // 全局下拉管理：任何下拉打开前先关闭其他
   private _closeAllDropdowns: (() => void)[] = [];
-
-  // 路径缓存（display 时一次性扫描）
   private _cachedFolderPaths: string[] = [];
   private _cachedFilePaths: string[] = [];
 
@@ -49,12 +45,10 @@ export class SettingTab extends PluginSettingTab {
   }
 
   display(): void {
-    // 清理上一次的事件监听和下拉
     this._cleanup.forEach((fn) => fn());
     this._cleanup = [];
     this._closeAllDropdowns = [];
 
-    // 一次性扫描并缓存路径
     this._cachedFolderPaths = this.scanFolderPaths();
     this._cachedFilePaths = this.scanFilePaths();
 
@@ -123,10 +117,8 @@ export class SettingTab extends PluginSettingTab {
   }
 
   onClose(): void {
-    // 关闭所有下拉
     this._closeAllDropdowns.forEach((fn) => fn());
     this._closeAllDropdowns = [];
-
     this._cleanup.forEach((fn) => fn());
     this._cleanup = [];
   }
@@ -144,76 +136,125 @@ export class SettingTab extends PluginSettingTab {
   ): void {
     const { containerEl } = this;
 
-    // 使用 Setting 构建，保持与其他配置条目一致的容器宽度
-    const setting = new Setting(containerEl).setName(title).setDesc(desc);
+    // ① 标题
+    containerEl.createEl("h3", { text: title });
 
-    // 纵向布局
-    setting.settingEl.style.flexDirection = "column";
-    setting.settingEl.style.alignItems = "stretch";
-    setting.infoEl.style.flex = "none";
+    // ② 描述 Setting
+    new Setting(containerEl).setDesc(desc);
 
-    // 输入控制栏
-    setting.controlEl.style.flex = "none";
-    setting.controlEl.style.width = "100%";
-    setting.controlEl.style.marginTop = "8px";
-    setting.controlEl.style.display = "flex";
-    setting.controlEl.style.gap = "4px";
-    setting.controlEl.style.alignItems = "center";
+    // ③ 输入框 Setting
+    const inputSetting = new Setting(containerEl);
+    inputSetting.infoEl.style.display = "none";
+    inputSetting.controlEl.style.width = "100%";
+    inputSetting.controlEl.style.display = "flex";
+    inputSetting.controlEl.style.gap = "4px";
+    inputSetting.controlEl.style.alignItems = "center";
 
-    // 输入框
-    const input = setting.controlEl.createEl("input");
+    const input = inputSetting.controlEl.createEl("input");
     input.type = "text";
     input.placeholder = placeholder;
     input.style.flex = "1";
 
-    // 加号按钮
-    const addBtn = setting.controlEl.createEl("button");
+    const addBtn = inputSetting.controlEl.createEl("button");
     addBtn.textContent = "+";
     addBtn.style.cssText =
       "width: 32px; height: 32px; flex-shrink: 0; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center;";
 
-    // fixed 定位的下拉浮层（挂载到 body，脱离所有祖先 overflow）
+    // ④ 已添加列表 Setting
+    const listSetting = new Setting(containerEl);
+    listSetting.infoEl.style.display = "none";
+    listSetting.controlEl.style.width = "100%";
+    listSetting.controlEl.style.display = "flex";
+    listSetting.controlEl.style.flexDirection = "column";
+
+    const listEl = listSetting.controlEl.createDiv();
+    listEl.style.width = "100%";
+    listEl.style.textAlign = "left";
+
+    // --- fixed 定位的下拉浮层 ---
     const dropdownEl = document.createElement("div");
     dropdownEl.style.cssText = [
       "display: none",
       "position: fixed",
       "z-index: 99999",
-      "max-height: 200px",
+      "max-height: 220px",
       "overflow-y: auto",
-      "background: var(--background-primary)",
+      "background: var(--background-secondary)",
       "border: 1px solid var(--background-modifier-border)",
-      "border-radius: 4px",
-      "box-shadow: 0 6px 20px rgba(0,0,0,0.35)",
+      "border-radius: 6px",
+      "box-shadow: 0 8px 24px rgba(0,0,0,0.4)",
+      "padding: 4px",
     ].join("; ");
     document.body.appendChild(dropdownEl);
 
-    // 已添加列表
-    const listEl = containerEl.createDiv();
-    listEl.style.marginBottom = "16px";
-
-    // --- 渲染已添加列表 ---
+    // --- 渲染已添加列表（胶囊样式） ---
     const renderList = (): void => {
       listEl.empty();
+
       if (items.length === 0) {
-        listEl.createDiv({
-          text: "暂无忽略项",
-          cls: "setting-item-description",
-        });
+        const emptyRow = listEl.createDiv();
+        emptyRow.style.cssText =
+          "padding: 6px 0; color: var(--text-muted); font-size: 13px; font-style: italic;";
+        emptyRow.textContent = "暂无忽略项";
         return;
       }
+
+      // 胶囊容器
+      const pillsContainer = listEl.createDiv();
+      pillsContainer.style.cssText =
+        "display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0;";
+
       for (const item of items) {
-        const row = listEl.createDiv();
-        row.style.cssText =
-          "display: flex; align-items: center; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--background-modifier-border);";
+        // 单个胶囊
+        const pill = pillsContainer.createDiv();
+        pill.style.cssText = [
+          "display: inline-flex",
+          "align-items: center",
+          "gap: 6px",
+          "padding: 4px 4px 4px 10px",
+          "background: var(--background-modifier-border)",
+          "border-radius: 12px",
+          "font-family: var(--font-monospace)",
+          "font-size: 12px",
+          "color: var(--text-normal)",
+          "line-height: 1.4",
+          "transition: background 0.15s ease",
+        ].join("; ");
 
-        const label = row.createSpan({ text: item });
+        // 路径文字
+        const label = pill.createSpan({ text: item });
         label.style.cssText =
-          "font-family: var(--font-monospace); font-size: 13px;";
+          "max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;";
 
-        const delBtn = row.createEl("button");
+        // × 删除按钮
+        const delBtn = pill.createEl("button");
         delBtn.textContent = "×";
-        delBtn.style.cssText =
-          "background: none; border: none; cursor: pointer; color: var(--text-muted); font-size: 16px; padding: 0 4px;";
+        delBtn.style.cssText = [
+          "width: 20px",
+          "height: 20px",
+          "display: flex",
+          "align-items: center",
+          "justify-content: center",
+          "background: transparent",
+          "border: none",
+          "border-radius: 50%",
+          "cursor: pointer",
+          "color: var(--text-muted)",
+          "font-size: 14px",
+          "line-height: 1",
+          "padding: 0",
+          "transition: background 0.15s ease, color 0.15s ease",
+          "flex-shrink: 0",
+        ].join("; ");
+
+        delBtn.addEventListener("mouseenter", () => {
+          delBtn.style.background = "var(--background-modifier-hover)";
+          delBtn.style.color = "var(--text-normal)";
+        });
+        delBtn.addEventListener("mouseleave", () => {
+          delBtn.style.background = "transparent";
+          delBtn.style.color = "var(--text-muted)";
+        });
         delBtn.addEventListener("click", async () => {
           const idx = items.indexOf(item);
           if (idx !== -1) {
@@ -240,7 +281,6 @@ export class SettingTab extends PluginSettingTab {
       dropdownEl.style.display = "none";
     };
 
-    // 注册到全局关闭数组
     this._closeAllDropdowns.push(closeDropdown);
 
     // --- 添加逻辑 ---
@@ -259,9 +299,57 @@ export class SettingTab extends PluginSettingTab {
     };
     addBtn.addEventListener("click", onAddBtnClick);
 
+    // --- 构建带路径层次的选项 DOM ---
+    const createPathOption = (
+      container: HTMLDivElement,
+      fullPath: string
+    ): void => {
+      const opt = container.createDiv();
+      opt.style.cssText = [
+        "padding: 6px 10px",
+        "margin: 2px 4px",
+        "border-radius: 4px",
+        "cursor: pointer",
+        "display: flex",
+        "align-items: baseline",
+        "font-size: 13px",
+        "transition: background 0.1s ease",
+      ].join("; ");
+
+      const lastSlash = fullPath.lastIndexOf("/");
+      if (lastSlash > 0) {
+        const dirPart = fullPath.substring(0, lastSlash + 1);
+        const namePart = fullPath.substring(lastSlash + 1);
+
+        const dirSpan = opt.createSpan({ text: dirPart });
+        dirSpan.style.cssText =
+          "color: var(--text-muted); font-family: var(--font-monospace);";
+
+        const nameSpan = opt.createSpan({ text: namePart });
+        nameSpan.style.cssText =
+          "color: var(--text-normal); font-weight: 600; font-family: var(--font-monospace);";
+      } else {
+        const nameSpan = opt.createSpan({ text: fullPath });
+        nameSpan.style.cssText =
+          "color: var(--text-normal); font-weight: 600; font-family: var(--font-monospace);";
+      }
+
+      opt.addEventListener("mouseenter", () => {
+        opt.style.background = "var(--background-modifier-hover)";
+      });
+      opt.addEventListener("mouseleave", () => {
+        opt.style.background = "";
+      });
+      opt.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        input.value = fullPath;
+        closeDropdown();
+        input.focus();
+      });
+    };
+
     // --- 显示下拉 ---
     const showDropdown = (): void => {
-      // 先关闭所有其他下拉
       this._closeAllDropdowns.forEach((fn) => {
         if (fn !== closeDropdown) fn();
       });
@@ -291,16 +379,24 @@ export class SettingTab extends PluginSettingTab {
         return;
       }
 
-      // 定位并显示
       positionDropdown();
       dropdownEl.style.display = "block";
 
       // glob 模式选项
       if (globPattern) {
         const opt = dropdownEl.createDiv();
+        opt.style.cssText = [
+          "padding: 6px 10px",
+          "margin: 2px 4px",
+          "border-radius: 4px",
+          "cursor: pointer",
+          "font-size: 13px",
+          "color: var(--text-accent)",
+          "font-style: italic",
+          "font-weight: 600",
+          "transition: background 0.1s ease",
+        ].join("; ");
         opt.textContent = `添加 glob 模式: ${globPattern}`;
-        opt.style.cssText =
-          "padding: 6px 12px; cursor: pointer; font-size: 13px; color: var(--text-accent); font-style: italic; border-bottom: 1px solid var(--background-modifier-border);";
         opt.addEventListener("mouseenter", () => {
           opt.style.background = "var(--background-modifier-hover)";
         });
@@ -317,27 +413,7 @@ export class SettingTab extends PluginSettingTab {
       for (let i = 0; i < filtered.length; i++) {
         const path = filtered[i] ?? "";
         if (!path) continue;
-
-        const opt = dropdownEl.createDiv();
-        opt.textContent = path;
-
-        let css =
-          "padding: 6px 12px; cursor: pointer; font-size: 13px; font-family: var(--font-monospace);";
-        if (i < filtered.length - 1) {
-          css += " border-bottom: 1px solid var(--background-modifier-border);";
-        }
-        opt.style.cssText = css;
-
-        opt.addEventListener("mouseenter", () => {
-          opt.style.background = "var(--background-modifier-hover)";
-        });
-        opt.addEventListener("mouseleave", () => {
-          opt.style.background = "";
-        });
-        opt.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          addItem(path);
-        });
+        createPathOption(dropdownEl, path);
       }
     };
 
@@ -357,13 +433,6 @@ export class SettingTab extends PluginSettingTab {
       }
     };
 
-    // 窗口滚动/缩放时重新定位下拉
-    const onScroll = (): void => {
-      if (dropdownEl.style.display === "block") {
-        positionDropdown();
-      }
-    };
-
     input.addEventListener("focus", onFocus);
     input.addEventListener("input", onInput);
     input.addEventListener("blur", onBlur);
@@ -375,7 +444,6 @@ export class SettingTab extends PluginSettingTab {
       input.removeEventListener("blur", onBlur);
       input.removeEventListener("keydown", onKeydown);
       addBtn.removeEventListener("click", onAddBtnClick);
-      // 移除下拉浮层
       dropdownEl.remove();
     });
   }
