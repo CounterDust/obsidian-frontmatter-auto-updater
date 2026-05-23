@@ -1,5 +1,6 @@
 import { Plugin, TFile, Notice, moment } from "obsidian";
 import { DEFAULT_SETTINGS, PluginSettings, SettingTab } from "./settings";
+import { t } from "./i18n";
 
 export default class FrontmatterAutoUpdater extends Plugin {
   settings!: PluginSettings;
@@ -119,7 +120,7 @@ export default class FrontmatterAutoUpdater extends Plugin {
     line.appendChild(fieldSpan);
 
     const statusSpan = document.createElement("span");
-    statusSpan.textContent = " 已更新";
+    statusSpan.textContent = ` ${t("notice-updated")}`;
     statusSpan.style.cssText = "color: #6bc46d; font-weight: 600;";
     line.appendChild(statusSpan);
 

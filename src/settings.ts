@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting, TFolder } from "obsidian";
 import type FrontmatterAutoUpdater from "./main";
+import { t } from "./i18n";
 
 // ================================================================
 //  类型定义
@@ -19,13 +20,6 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   ignoreFolders: [],
   ignoreFiles: [],
   showNotice: false,
-};
-
-const DATE_FORMAT_OPTIONS: Record<string, string> = {
-  "YYYY-MM-DD": "YYYY-MM-DD",
-  "YYYY-MM-DD HH:mm": "YYYY-MM-DD HH:mm",
-  "YYYY-MM-DD HH:mm:ss": "YYYY-MM-DD HH:mm:ss",
-  unix: "Unix 时间戳（秒）",
 };
 
 // ================================================================
@@ -57,8 +51,8 @@ export class SettingTab extends PluginSettingTab {
 
     // --- 字段名 ---
     new Setting(containerEl)
-      .setName("字段名")
-      .setDesc("需要在保存时自动更新的 YAML 字段名。")
+      .setName(t("setting-fieldName"))
+      .setDesc(t("setting-fieldName-desc"))
       .addText((text) =>
         text
           .setPlaceholder("update_date")
@@ -70,11 +64,18 @@ export class SettingTab extends PluginSettingTab {
       );
 
     // --- 时间格式 ---
+    const dateOptions: Record<string, string> = {
+      "YYYY-MM-DD": "YYYY-MM-DD",
+      "YYYY-MM-DD HH:mm": "YYYY-MM-DD HH:mm",
+      "YYYY-MM-DD HH:mm:ss": "YYYY-MM-DD HH:mm:ss",
+      unix: t("setting-dateFormat-unix"),
+    };
+
     new Setting(containerEl)
-      .setName("时间格式")
-      .setDesc("选择写入 frontmatter 的时间戳格式。")
+      .setName(t("setting-dateFormat"))
+      .setDesc(t("setting-dateFormat-desc"))
       .addDropdown((dropdown) => {
-        for (const [value, label] of Object.entries(DATE_FORMAT_OPTIONS)) {
+        for (const [value, label] of Object.entries(dateOptions)) {
           dropdown.addOption(value, label);
         }
         dropdown.setValue(this.plugin.settings.dateFormat);
@@ -86,8 +87,8 @@ export class SettingTab extends PluginSettingTab {
 
     // --- 通知开关 ---
     new Setting(containerEl)
-      .setName("更新通知")
-      .setDesc("当 frontmatter 字段更新时，显示通知消息。")
+      .setName(t("setting-showNotice"))
+      .setDesc(t("setting-showNotice-desc"))
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.showNotice)
@@ -99,20 +100,20 @@ export class SettingTab extends PluginSettingTab {
 
     // --- 忽略文件夹 ---
     this.buildIgnoreSection(
-      "忽略文件夹",
-      "输入路径或 glob 模式（支持 * 和 **），从下拉列表选择或输入后点击 + 添加。",
+      t("setting-ignoreFolders"),
+      t("setting-ignoreFolders-desc"),
       this.plugin.settings.ignoreFolders,
       this._cachedFolderPaths,
-      "输入文件夹路径..."
+      t("placeholder-folderPath")
     );
 
     // --- 忽略文件 ---
     this.buildIgnoreSection(
-      "忽略文件",
-      "输入路径或 glob 模式（支持 * 和 **），从下拉列表选择或输入后点击 + 添加。",
+      t("setting-ignoreFiles"),
+      t("setting-ignoreFiles-desc"),
       this.plugin.settings.ignoreFiles,
       this._cachedFilePaths,
-      "输入文件路径..."
+      t("placeholder-filePath")
     );
   }
 
@@ -136,13 +137,10 @@ export class SettingTab extends PluginSettingTab {
   ): void {
     const { containerEl } = this;
 
-    // ① 标题
     containerEl.createEl("h3", { text: title });
 
-    // ② 描述 Setting
     new Setting(containerEl).setDesc(desc);
 
-    // ③ 输入框 Setting
     const inputSetting = new Setting(containerEl);
     inputSetting.infoEl.style.display = "none";
     inputSetting.controlEl.style.width = "100%";
@@ -160,7 +158,6 @@ export class SettingTab extends PluginSettingTab {
     addBtn.style.cssText =
       "width: 32px; height: 32px; flex-shrink: 0; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center;";
 
-    // ④ 已添加列表 Setting
     const listSetting = new Setting(containerEl);
     listSetting.infoEl.style.display = "none";
     listSetting.controlEl.style.width = "100%";
@@ -171,7 +168,6 @@ export class SettingTab extends PluginSettingTab {
     listEl.style.width = "100%";
     listEl.style.textAlign = "left";
 
-    // --- fixed 定位的下拉浮层 ---
     const dropdownEl = document.createElement("div");
     dropdownEl.style.cssText = [
       "display: none",
@@ -187,7 +183,6 @@ export class SettingTab extends PluginSettingTab {
     ].join("; ");
     document.body.appendChild(dropdownEl);
 
-    // --- 渲染已添加列表（胶囊样式） ---
     const renderList = (): void => {
       listEl.empty();
 
@@ -195,7 +190,7 @@ export class SettingTab extends PluginSettingTab {
         const emptyRow = listEl.createDiv();
         emptyRow.style.cssText =
           "padding: 6px 0; color: var(--text-muted); font-size: 13px; font-style: italic;";
-        emptyRow.textContent = "暂无忽略项";
+        emptyRow.textContent = t("dropdown-empty");
         return;
       }
 
@@ -263,7 +258,6 @@ export class SettingTab extends PluginSettingTab {
     };
     renderList();
 
-    // --- 定位下拉浮层 ---
     const positionDropdown = (): void => {
       const rect = input.getBoundingClientRect();
       dropdownEl.style.top = `${rect.bottom + 4}px`;
@@ -271,7 +265,6 @@ export class SettingTab extends PluginSettingTab {
       dropdownEl.style.width = `${rect.width}px`;
     };
 
-    // --- 关闭当前下拉 ---
     const closeDropdown = (): void => {
       dropdownEl.empty();
       dropdownEl.style.display = "none";
@@ -279,7 +272,6 @@ export class SettingTab extends PluginSettingTab {
 
     this._closeAllDropdowns.push(closeDropdown);
 
-    // --- 添加逻辑 ---
     const addItem = async (value: string): Promise<void> => {
       const trimmed = value.trim();
       if (!trimmed || trimmed === "/" || items.includes(trimmed)) return;
@@ -295,7 +287,6 @@ export class SettingTab extends PluginSettingTab {
     };
     addBtn.addEventListener("click", onAddBtnClick);
 
-    // --- 构建带路径层次的选项 DOM ---
     const createPathOption = (
       container: HTMLDivElement,
       fullPath: string
@@ -344,7 +335,6 @@ export class SettingTab extends PluginSettingTab {
       });
     };
 
-    // --- 显示下拉 ---
     const showDropdown = (): void => {
       this._closeAllDropdowns.forEach((fn) => {
         if (fn !== closeDropdown) fn();
@@ -378,7 +368,6 @@ export class SettingTab extends PluginSettingTab {
       positionDropdown();
       dropdownEl.style.display = "block";
 
-      // glob 模式选项
       if (globPattern) {
         const opt = dropdownEl.createDiv();
         opt.style.cssText = [
@@ -392,7 +381,7 @@ export class SettingTab extends PluginSettingTab {
           "font-weight: 600",
           "transition: background 0.1s ease",
         ].join("; ");
-        opt.textContent = `添加 glob 模式: ${globPattern}`;
+        opt.textContent = `${t("dropdown-globPrefix")}${globPattern}`;
         opt.addEventListener("mouseenter", () => {
           opt.style.background = "var(--background-modifier-hover)";
         });
@@ -405,7 +394,6 @@ export class SettingTab extends PluginSettingTab {
         });
       }
 
-      // 已有路径选项
       for (let i = 0; i < filtered.length; i++) {
         const path = filtered[i] ?? "";
         if (!path) continue;
@@ -413,7 +401,6 @@ export class SettingTab extends PluginSettingTab {
       }
     };
 
-    // --- 事件监听 ---
     const onFocus = (): void => showDropdown();
     const onInput = (): void => showDropdown();
     const onBlur = (): void => {
@@ -445,7 +432,7 @@ export class SettingTab extends PluginSettingTab {
   }
 
   // ------------------------------------------------------------
-  //  路径扫描（过滤掉 vault 根目录）
+  //  路径扫描
   // ------------------------------------------------------------
 
   private scanFolderPaths(): string[] {
