@@ -30,4 +30,7 @@ export const zh: Record<string, string> = {
 
   // Notice
   "notice-updated": "已更新",
+
+  // Validation
+  "notice-fieldName-invalid": "字段名不能为空，且只能包含字母、数字、下划线和连字符。",
 };

@@ -6,15 +6,22 @@ const fallback = en;
 
 export function t(key: string): string {
   const raw = window.localStorage.getItem("language") || "en";
+  let result: string | undefined;
 
   if (locales[raw]) {
-    return locales[raw][key] ?? fallback[key] ?? key;
+    result = locales[raw][key] ?? fallback[key];
+  } else {
+    const prefix: string = (raw.split("-")[0] ?? raw).toLowerCase();
+    if (locales[prefix]) {
+      result = locales[prefix][key] ?? fallback[key];
+    } else {
+      result = fallback[key];
+    }
   }
 
-  const prefix: string = (raw.split("-")[0] ?? raw).toLowerCase();
-  if (locales[prefix]) {
-    return locales[prefix][key] ?? fallback[key] ?? key;
+  if (result === undefined) {
+    console.warn(`[Frontmatter Auto Updater] Missing translation key: "${key}"`);
+    return key;
   }
-
-  return fallback[key] ?? key;
+  return result;
 }

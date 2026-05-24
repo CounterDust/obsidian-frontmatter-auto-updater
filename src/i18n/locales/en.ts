@@ -34,4 +34,8 @@ export const en: Record<string, string> = {
 
   // Notice
   "notice-updated": "Updated",
+
+  // Validation
+  "notice-fieldName-invalid":
+    "Field name must be non-empty and only contain letters, numbers, underscores, and hyphens.",
 };

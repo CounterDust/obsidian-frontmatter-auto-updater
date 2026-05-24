@@ -5,6 +5,7 @@ import { t } from "./i18n";
 export default class FrontmatterAutoUpdater extends Plugin {
   settings!: PluginSettings;
   private processing: Set<string> = new Set();
+  private modifyTimers: Map<string, number> = new Map();
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -19,13 +20,24 @@ export default class FrontmatterAutoUpdater extends Plugin {
     );
   }
 
-  onunload(): void {}
+  onunload(): void {
+    for (const timer of this.modifyTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.modifyTimers.clear();
+  }
 
   private async handleModify(file: TFile): Promise<void> {
     if (file.extension !== "md") return;
     if (this.processing.has(file.path)) return;
     if (this.isIgnored(file)) return;
-    await this.tryUpdate(file);
+
+    clearTimeout(this.modifyTimers.get(file.path));
+    this.modifyTimers.set(file.path, window.setTimeout(async () => {
+      this.modifyTimers.delete(file.path);
+      if (this.processing.has(file.path)) return;
+      await this.tryUpdate(file);
+    }, 300));
   }
 
   private async tryUpdate(file: TFile): Promise<void> {
@@ -109,28 +121,21 @@ export default class FrontmatterAutoUpdater extends Plugin {
   private showUpdateNotice(file: TFile): void {
     const frag = document.createDocumentFragment();
 
-    const title = document.createElement("div");
-    title.style.cssText =
-      "color: #8b8b8b; font-weight: 600; font-size: 11px; letter-spacing: 0.5px; margin-bottom: 2px;";
-    title.textContent = "Frontmatter Auto Updater：";
-    frag.appendChild(title);
-
     const line = document.createElement("div");
     line.style.cssText = "display: flex; align-items: baseline; gap: 4px;";
 
     const fileSpan = document.createElement("strong");
     fileSpan.textContent = file.name;
-    fileSpan.style.cssText = "color: #e0e0e0;";
     line.appendChild(fileSpan);
 
     const fieldSpan = document.createElement("span");
     fieldSpan.textContent = ` "${this.settings.fieldName}"`;
-    fieldSpan.style.cssText = "color: #7eb8da; font-weight: 600;";
+    fieldSpan.style.fontWeight = "600";
     line.appendChild(fieldSpan);
 
     const statusSpan = document.createElement("span");
     statusSpan.textContent = ` ${t("notice-updated")}`;
-    statusSpan.style.cssText = "color: #6bc46d; font-weight: 600;";
+    statusSpan.style.fontWeight = "600";
     line.appendChild(statusSpan);
 
     frag.appendChild(line);
@@ -207,13 +212,17 @@ export default class FrontmatterAutoUpdater extends Plugin {
       migrated = true;
     }
 
-    // 统一规范化路径 + 清理 glob 模式残留
-    this.settings.ignorePaths = this.settings.ignorePaths
-      .map((s: string) => normalizePath(s))
-      .filter((s: string) => !/[*?]/.test(s));
+    // 统一规范化路径
+    this.settings.ignorePaths = this.settings.ignorePaths.map((s: string) =>
+      normalizePath(s)
+    );
 
     // 迁移后持久化，避免每次启动重复执行
     if (migrated) {
+      // 清理 glob 模式残留（仅迁移时）
+      this.settings.ignorePaths = this.settings.ignorePaths.filter(
+        (s: string) => !/[*?]/.test(s)
+      );
       await this.saveData(this.settings);
     }
   }

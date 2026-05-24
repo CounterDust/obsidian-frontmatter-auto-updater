@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting, TFolder, TFile, setIcon, normalizePath } from "obsidian";
+import { App, Notice, PluginSettingTab, Setting, TFolder, TFile, setIcon, normalizePath } from "obsidian";
 import type FrontmatterAutoUpdater from "./main";
 import { t } from "./i18n";
 
@@ -214,7 +214,6 @@ function renderTreeNodes(
 export class SettingTab extends PluginSettingTab {
   plugin: FrontmatterAutoUpdater;
   private _cleanup: (() => void)[] = [];
-  private _closeAllDropdowns: (() => void)[] = [];
   private _cachedFolderPaths: string[] = [];
   private _cachedFilePaths: string[] = [];
 
@@ -226,7 +225,6 @@ export class SettingTab extends PluginSettingTab {
   display(): void {
     this._cleanup.forEach((fn) => fn());
     this._cleanup = [];
-    this._closeAllDropdowns = [];
 
     this._cachedFolderPaths = this.scanFolderPaths();
     this._cachedFilePaths = this.scanFilePaths();
@@ -242,7 +240,13 @@ export class SettingTab extends PluginSettingTab {
           .setPlaceholder("update_date")
           .setValue(this.plugin.settings.fieldName)
           .onChange(async (value) => {
-            this.plugin.settings.fieldName = value.trim();
+            const trimmed = value.trim();
+            if (!trimmed || !/^[\w-]+$/.test(trimmed)) {
+              new Notice(t("notice-fieldName-invalid"), 4000);
+              text.setValue(this.plugin.settings.fieldName);
+              return;
+            }
+            this.plugin.settings.fieldName = trimmed;
             await this.plugin.saveSettings();
           })
       );
@@ -289,29 +293,12 @@ export class SettingTab extends PluginSettingTab {
   }
 
   onClose(): void {
-    this._closeAllDropdowns.forEach((fn) => fn());
-    this._closeAllDropdowns = [];
     this._cleanup.forEach((fn) => fn());
     this._cleanup = [];
   }
 
-  // ------------------------------------------------------------
-  //  冗余检测
-  // ------------------------------------------------------------
-
-  private isRedundant(item: string, items: string[]): boolean {
-    const ni = normalizePath(item);
-    return items.some((other) => {
-      const no = normalizePath(other);
-      if (no === ni) return false;
-      if (no.endsWith("/") && ni.startsWith(no)) return true;
-      if (ni.endsWith("/") && no.startsWith(ni)) return true;
-      return false;
-    });
-  }
-
-  // ------------------------------------------------------------
-  //  忽略区域构建
+    // ------------------------------------------------------------
+    //  忽略区域构建
   // ------------------------------------------------------------
 
   private buildIgnoreSection(
@@ -437,8 +424,6 @@ export class SettingTab extends PluginSettingTab {
       dropdownEl.style.display = "none";
     };
 
-    this._closeAllDropdowns.push(closeDropdown);
-
     // --- 添加逻辑 ---
     const addItem = async (value: string): Promise<void> => {
       let trimmed = value.trim();
@@ -526,10 +511,6 @@ export class SettingTab extends PluginSettingTab {
 
     // --- 显示下拉 ---
     const showDropdown = (): void => {
-      this._closeAllDropdowns.forEach((fn) => {
-        if (fn !== closeDropdown) fn();
-      });
-
       const rawValue = input.value.trim();
       const lower = normalizePath(rawValue).toLowerCase();
 
@@ -616,6 +597,7 @@ export class SettingTab extends PluginSettingTab {
       input.removeEventListener("input", onInput);
       input.removeEventListener("blur", onBlur);
       input.removeEventListener("keydown", onKeydown);
+      dropdownEl.remove();
     });
   }
 
