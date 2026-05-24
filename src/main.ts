@@ -223,6 +223,9 @@ export default class FrontmatterAutoUpdater extends Plugin {
       this.settings.ignorePaths = this.settings.ignorePaths.filter(
         (s: string) => !/[*?]/.test(s)
       );
+      // 清除旧字段，防止下次加载时重复迁移
+      delete (this.settings as any).ignoreFolders;
+      delete (this.settings as any).ignoreFiles;
       await this.saveData(this.settings);
     }
   }
