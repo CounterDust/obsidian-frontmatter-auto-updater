@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting, TFolder, setIcon } from "obsidian";
+import { App, PluginSettingTab, Setting, TFolder, TFile, setIcon, normalizePath } from "obsidian";
 import type FrontmatterAutoUpdater from "./main";
 import { t } from "./i18n";
 
@@ -33,9 +33,6 @@ interface TreeNode {
   isRedundant: boolean;
 }
 
-/**
- * 从扁平路径列表构建树
- */
 function buildTree(paths: string[]): TreeNode[] {
   const sorted = [...new Set(paths)].sort();
   const root: TreeNode[] = [];
@@ -101,19 +98,14 @@ function markRedundancy(
     if (node.isExplicit && ancestorFolderPaths.length > 0) {
       node.isRedundant = true;
     }
-
     const nextAncestors =
       node.isExplicit && node.isFolder
         ? [...ancestorFolderPaths, node.fullPath]
         : ancestorFolderPaths;
-
     markRedundancy(node.children, nextAncestors);
   }
 }
 
-/**
- * 渲染树节点
- */
 function renderTreeNodes(
   container: HTMLElement,
   nodes: TreeNode[],
@@ -138,7 +130,6 @@ function renderTreeNodes(
       row.style.background = "";
     });
 
-    // 左侧：箭头 + 图标 + 名称 + 标签
     const left = row.createDiv();
     left.style.cssText =
       "display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;";
@@ -149,7 +140,6 @@ function renderTreeNodes(
         "font-size: 7px; color: var(--text-muted); flex-shrink: 0;";
     }
 
-    // ── 冗余项：官方警告图标 ──
     if (node.isExplicit && node.isRedundant) {
       const warnIcon = left.createSpan();
       setIcon(warnIcon, "alert-circle");
@@ -165,11 +155,9 @@ function renderTreeNodes(
     nameSpan.title = node.fullPath;
 
     if (!node.isExplicit) {
-      // 隐式中间节点
       nameSpan.style.cssText =
         "font-family: var(--font-monospace); font-size: 12px; color: var(--text-muted); font-style: italic;";
     } else if (node.isRedundant) {
-      // ── 冗余项：名称用错误色，无删除线 ──
       nameSpan.style.cssText = [
         "font-family: var(--font-monospace)",
         "font-size: 13px",
@@ -177,7 +165,6 @@ function renderTreeNodes(
         "font-weight: 600",
       ].join("; ");
 
-      // ── 冗余项：描边标签 ──
       const badge = left.createSpan({ text: t("tag-redundant") });
       badge.style.cssText = [
         "font-size: 10px",
@@ -192,7 +179,6 @@ function renderTreeNodes(
         "flex-shrink: 0",
       ].join("; ");
     } else {
-      // 正常项
       nameSpan.style.cssText = [
         "font-family: var(--font-monospace)",
         "font-size: 13px",
@@ -203,26 +189,19 @@ function renderTreeNodes(
         .join("; ");
     }
 
-    // ── 删除按钮：官方 trash 图标 + clickable-icon ──
     if (node.isExplicit) {
       const delBtn = row.createEl("button");
       setIcon(delBtn, "trash");
       delBtn.classList.add("clickable-icon");
       delBtn.setAttribute("aria-label", "Remove");
 
-      delBtn.addEventListener("mouseenter", () => {
-        delBtn.style.color = "var(--text-error)";
-      });
-      delBtn.addEventListener("mouseleave", () => {
-        delBtn.style.color = "";
-      });
       delBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         onDelete(node.fullPath);
       });
     }
 
-    // 递归渲染子节点
+
     if (node.children.length > 0) {
       renderTreeNodes(container, node.children, depth + 1, onDelete);
     }
@@ -256,7 +235,6 @@ export class SettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    // --- 字段名 ---
     new Setting(containerEl)
       .setName(t("setting-fieldName"))
       .setDesc(t("setting-fieldName-desc"))
@@ -270,7 +248,6 @@ export class SettingTab extends PluginSettingTab {
           })
       );
 
-    // --- 时间格式 ---
     const dateOptions: Record<string, string> = {
       "YYYY-MM-DD": "YYYY-MM-DD",
       "YYYY-MM-DD HH:mm": "YYYY-MM-DD HH:mm",
@@ -292,7 +269,6 @@ export class SettingTab extends PluginSettingTab {
         });
       });
 
-    // --- 通知开关 ---
     new Setting(containerEl)
       .setName(t("setting-showNotice"))
       .setDesc(t("setting-showNotice-desc"))
@@ -305,7 +281,6 @@ export class SettingTab extends PluginSettingTab {
           })
       );
 
-    // --- 忽略列表（合并入口） ---
     this.buildIgnoreSection(
       t("setting-ignore"),
       t("setting-ignore-desc"),
@@ -322,6 +297,21 @@ export class SettingTab extends PluginSettingTab {
   }
 
   // ------------------------------------------------------------
+  //  冗余检测（★ normalizePath）
+  // ------------------------------------------------------------
+
+  private isRedundant(item: string, items: string[]): boolean {
+    const ni = normalizePath(item);
+    return items.some((other) => {
+      const no = normalizePath(other);
+      if (no === ni) return false;
+      if (no.endsWith("/") && ni.startsWith(no)) return true;
+      if (ni.endsWith("/") && no.startsWith(ni)) return true;
+      return false;
+    });
+  }
+
+  // ------------------------------------------------------------
   //  忽略区域构建
   // ------------------------------------------------------------
 
@@ -334,13 +324,10 @@ export class SettingTab extends PluginSettingTab {
     const { containerEl } = this;
     const allPaths = [...this._cachedFolderPaths, ...this._cachedFilePaths];
 
-    // ① 标题
     containerEl.createEl("h3", { text: title });
-
-    // ② 描述
     new Setting(containerEl).setDesc(desc);
 
-    // ③ 输入框 Setting
+    // ③ 输入框
     const inputSetting = new Setting(containerEl);
     inputSetting.infoEl.style.display = "none";
     inputSetting.controlEl.style.width = "100%";
@@ -353,14 +340,13 @@ export class SettingTab extends PluginSettingTab {
     input.placeholder = placeholder;
     input.style.flex = "1";
 
-    // ── 官方 Add 按钮 ──
     inputSetting.addButton((btn) => {
       btn.setIcon("plus").setTooltip("Add").onClick(() => {
         addItem(input.value);
       });
     });
 
-    // ④ 列表 Setting
+    // ④ 已忽略列表
     const listSetting = new Setting(containerEl);
     listSetting.infoEl.style.display = "none";
     listSetting.controlEl.style.width = "100%";
@@ -371,13 +357,13 @@ export class SettingTab extends PluginSettingTab {
     listEl.style.width = "100%";
     listEl.style.textAlign = "left";
 
-    // ⑤ fixed 定位的下拉浮层
+    // ⑤ 下拉浮层
     const dropdownEl = document.createElement("div");
     dropdownEl.style.cssText = [
       "display: none",
       "position: fixed",
       "z-index: 99999",
-      "max-height: 240px",
+      "max-height: 280px",
       "overflow-y: auto",
       "background: var(--background-secondary)",
       "border: 1px solid var(--background-modifier-border)",
@@ -387,7 +373,7 @@ export class SettingTab extends PluginSettingTab {
     ].join("; ");
     document.body.appendChild(dropdownEl);
 
-    // --- 渲染树形列表 ---
+    // --- 渲染已忽略列表 ---
     const renderList = (): void => {
       listEl.empty();
 
@@ -400,10 +386,16 @@ export class SettingTab extends PluginSettingTab {
       }
 
       const tree = buildTree(items);
-
       const treeContainer = listEl.createDiv();
-      treeContainer.style.cssText =
-        "display: flex; flex-direction: column; padding: 4px 0;";
+      treeContainer.style.cssText = [
+        "display: flex",
+        "flex-direction: column",
+        "padding: 4px 0",
+        "max-height: 200px",
+        "overflow-y: auto",
+        "border: 1px solid var(--background-modifier-border)",
+        "border-radius: 6px",
+      ].join("; ");
 
       renderTreeNodes(treeContainer, tree, 0, async (path) => {
         const idx = items.indexOf(path);
@@ -419,12 +411,29 @@ export class SettingTab extends PluginSettingTab {
     // --- 定位下拉浮层 ---
     const positionDropdown = (): void => {
       const rect = input.getBoundingClientRect();
-      dropdownEl.style.top = `${rect.bottom + 4}px`;
+      const vh = window.innerHeight;
+      const gap = 4;
+      const maxH = 280;
+
+      const spaceBelow = vh - rect.bottom - gap;
+      const spaceAbove = rect.top - gap;
+
+      if (spaceBelow >= 150) {
+        dropdownEl.style.top = `${rect.bottom + gap}px`;
+        dropdownEl.style.maxHeight = `${Math.min(maxH, spaceBelow)}px`;
+      } else if (spaceAbove > spaceBelow) {
+        const h = Math.min(maxH, spaceAbove);
+        dropdownEl.style.top = `${rect.top - gap - h}px`;
+        dropdownEl.style.maxHeight = `${h}px`;
+      } else {
+        dropdownEl.style.top = `${rect.bottom + gap}px`;
+        dropdownEl.style.maxHeight = `${Math.max(100, spaceBelow)}px`;
+      }
+
       dropdownEl.style.left = `${rect.left}px`;
       dropdownEl.style.width = `${rect.width}px`;
     };
 
-    // --- 关闭当前下拉 ---
     const closeDropdown = (): void => {
       dropdownEl.empty();
       dropdownEl.style.display = "none";
@@ -432,10 +441,12 @@ export class SettingTab extends PluginSettingTab {
 
     this._closeAllDropdowns.push(closeDropdown);
 
-    // --- 添加逻辑 ---
+    // --- 添加逻辑（★ normalizePath） ---
     const addItem = async (value: string): Promise<void> => {
       let trimmed = value.trim();
       if (!trimmed || trimmed === "/") return;
+
+      trimmed = normalizePath(trimmed);
 
       if (!trimmed.endsWith("/")) {
         const asFolder = trimmed + "/";
@@ -453,7 +464,7 @@ export class SettingTab extends PluginSettingTab {
       closeDropdown();
     };
 
-    // --- 构建下拉选项 ---
+    // --- 下拉选项构建 ---
     const createDropdownOption = (
       container: HTMLDivElement,
       fullPath: string,
@@ -476,7 +487,6 @@ export class SettingTab extends PluginSettingTab {
         setIcon(folderIcon, "folder");
         folderIcon.style.cssText =
           "display: flex; align-items: center; margin-right: 6px; color: var(--text-muted); flex-shrink: 0;";
-
         const span = opt.createSpan({ text: fullPath });
         span.style.cssText =
           "font-family: var(--font-monospace); font-weight: 600; color: var(--text-normal);";
@@ -485,16 +495,13 @@ export class SettingTab extends PluginSettingTab {
         setIcon(fileIcon, "file-text");
         fileIcon.style.cssText =
           "display: flex; align-items: center; margin-right: 6px; color: var(--text-muted); flex-shrink: 0;";
-
         const lastSlash = fullPath.lastIndexOf("/");
         if (lastSlash > 0) {
           const dirPart = fullPath.substring(0, lastSlash + 1);
           const namePart = fullPath.substring(lastSlash + 1);
-
           const dirSpan = opt.createSpan({ text: dirPart });
           dirSpan.style.cssText =
             "color: var(--text-muted); font-family: var(--font-monospace);";
-
           const nameSpan = opt.createSpan({ text: namePart });
           nameSpan.style.cssText =
             "color: var(--text-normal); font-weight: 600; font-family: var(--font-monospace);";
@@ -519,22 +526,26 @@ export class SettingTab extends PluginSettingTab {
       });
     };
 
-    // --- 显示下拉 ---
+    // --- 显示下拉（★ normalizePath 过滤输入） ---
     const showDropdown = (): void => {
       this._closeAllDropdowns.forEach((fn) => {
         if (fn !== closeDropdown) fn();
       });
 
       const rawValue = input.value.trim();
-      const lower = rawValue.toLowerCase();
+      const lower = normalizePath(rawValue).toLowerCase();
 
-      const filteredFolders = this._cachedFolderPaths
-        .filter((p) => !items.includes(p) && p.toLowerCase().includes(lower))
-        .slice(0, 5);
+      const allMatchingFolders = this._cachedFolderPaths.filter(
+        (p) => !items.includes(p) && p.toLowerCase().includes(lower)
+      );
+      const allMatchingFiles = this._cachedFilePaths.filter(
+        (p) => !items.includes(p) && p.toLowerCase().includes(lower)
+      );
 
-      const filteredFiles = this._cachedFilePaths
-        .filter((p) => !items.includes(p) && p.toLowerCase().includes(lower))
-        .slice(0, 5);
+      const filteredFolders = allMatchingFolders.slice(0, 5);
+      const filteredFiles = allMatchingFiles.slice(0, 5);
+      const needsRefine =
+        allMatchingFolders.length > 5 || allMatchingFiles.length > 5;
 
       dropdownEl.empty();
 
@@ -563,10 +574,43 @@ export class SettingTab extends PluginSettingTab {
           createDropdownOption(dropdownEl, file, false);
         }
       }
+
+      if (needsRefine) {
+        const hint = dropdownEl.createDiv();
+        hint.style.cssText = [
+          "padding: 6px 10px",
+          "margin: 2px 4px",
+          "font-size: 12px",
+          "color: var(--text-muted)",
+          "font-style: italic",
+          "text-align: center",
+          "border-top: 1px solid var(--background-modifier-border)",
+        ].join("; ");
+        hint.textContent = t("dropdown-refine");
+      }
     };
 
+    // document capture scroll 监听
+    const onScroll = (): void => {
+      if (dropdownEl.style.display !== "none") {
+        const rect = input.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > window.innerHeight) {
+          closeDropdown();
+        } else {
+          positionDropdown();
+        }
+      }
+    };
+
+    document.addEventListener("scroll", onScroll, {
+      capture: true,
+      passive: true,
+    });
+
     // --- 事件监听 ---
-    const onFocus = (): void => showDropdown();
+    const onFocus = (): void => {
+      requestAnimationFrame(() => showDropdown());
+    };
     const onInput = (): void => showDropdown();
     const onBlur = (): void => {
       setTimeout(closeDropdown, 150);
@@ -591,12 +635,13 @@ export class SettingTab extends PluginSettingTab {
       input.removeEventListener("input", onInput);
       input.removeEventListener("blur", onBlur);
       input.removeEventListener("keydown", onKeydown);
+      document.removeEventListener("scroll", onScroll, { capture: true });
       dropdownEl.remove();
     });
   }
 
   // ------------------------------------------------------------
-  //  路径扫描
+  //  路径扫描（★ normalizePath 安全兜底）
   // ------------------------------------------------------------
 
   private scanFolderPaths(): string[] {
@@ -606,7 +651,7 @@ export class SettingTab extends PluginSettingTab {
         (f) => f instanceof TFolder && f.path.replace(/^\/+$/, "").length > 0
       )
       .map((f) => {
-        const p = f.path;
+        const p = normalizePath(f.path);
         return p.endsWith("/") ? p : p + "/";
       });
   }
@@ -614,7 +659,7 @@ export class SettingTab extends PluginSettingTab {
   private scanFilePaths(): string[] {
     return this.app.vault
       .getAllLoadedFiles()
-      .filter((f) => "extension" in f && (f as any).extension === "md")
-      .map((f) => f.path);
+      .filter((f): f is TFile => f instanceof TFile && f.extension === "md")
+      .map((f) => normalizePath(f.path));
   }
 }

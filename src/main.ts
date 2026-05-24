@@ -1,4 +1,4 @@
-import { Plugin, TFile, Notice, moment } from "obsidian";
+import { Plugin, TFile, Notice, moment, normalizePath } from "obsidian";
 import { DEFAULT_SETTINGS, PluginSettings, SettingTab } from "./settings";
 import { t } from "./i18n";
 
@@ -49,6 +49,15 @@ export default class FrontmatterAutoUpdater extends Plugin {
       }
     }
     if (endIndex === -1) return;
+
+    // metadataCache 前置检测
+    const cache = this.app.metadataCache.getFileCache(file);
+    if (
+      cache?.frontmatter &&
+      !(this.settings.fieldName in cache.frontmatter)
+    ) {
+      return;
+    }
 
     const newDateValue = this.formatDate();
     let fieldFound = false;
@@ -130,23 +139,20 @@ export default class FrontmatterAutoUpdater extends Plugin {
   }
 
   // ------------------------------------------------------------
-  //  忽略判断
+  //  忽略判断（★ normalizePath）
   // ------------------------------------------------------------
 
   private isIgnored(file: TFile): boolean {
-    for (const path of this.settings.ignorePaths) {
+    const filePath = normalizePath(file.path);
+    for (const raw of this.settings.ignorePaths) {
+      const path = normalizePath(raw);
       if (path.endsWith("/")) {
-        // 文件夹：前缀匹配
-        const normalized = path.replace(/\/+$/, "");
-        if (
-          file.path === normalized ||
-          file.path.startsWith(normalized + "/")
-        ) {
+        const dir = path.replace(/\/+$/, "");
+        if (filePath === dir || filePath.startsWith(dir + "/")) {
           return true;
         }
       } else {
-        // 文件：精确匹配
-        if (file.path === path) {
+        if (filePath === path) {
           return true;
         }
       }
@@ -167,40 +173,49 @@ export default class FrontmatterAutoUpdater extends Plugin {
   }
 
   // ------------------------------------------------------------
-  //  设置持久化
+  //  设置持久化（★ normalizePath + 迁移后持久化）
   // ------------------------------------------------------------
 
   async loadSettings(): Promise<void> {
     const loaded = (await this.loadData()) || {};
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
 
-    // 确保 ignorePaths 是数组
     if (!Array.isArray(this.settings.ignorePaths)) {
       this.settings.ignorePaths = [];
     }
 
     // 兼容旧版格式：将 ignoreFolders + ignoreFiles 合并为 ignorePaths
+    let migrated = false;
     if (
       Array.isArray(loaded.ignoreFolders) ||
       Array.isArray(loaded.ignoreFiles)
     ) {
       const oldFolders = (
         Array.isArray(loaded.ignoreFolders) ? loaded.ignoreFolders : []
-      ).map((f: string) => (f.endsWith("/") ? f : f + "/"));
-      const oldFiles = Array.isArray(loaded.ignoreFiles)
-        ? loaded.ignoreFiles
-        : [];
+      ).map((f: string) => {
+        const n = normalizePath(f);
+        return n.endsWith("/") ? n : n + "/";
+      });
+      const oldFiles = (
+        Array.isArray(loaded.ignoreFiles) ? loaded.ignoreFiles : []
+      ).map((f: string) => normalizePath(f));
 
       const merged = new Set(this.settings.ignorePaths);
       for (const f of oldFolders) merged.add(f);
       for (const f of oldFiles) merged.add(f);
       this.settings.ignorePaths = [...merged];
+      migrated = true;
     }
 
-    // 清理旧版 glob 模式残留
-    this.settings.ignorePaths = this.settings.ignorePaths.filter(
-      (s: string) => !/[*?]/.test(s)
-    );
+    // 统一规范化路径 + 清理 glob 模式残留
+    this.settings.ignorePaths = this.settings.ignorePaths
+      .map((s: string) => normalizePath(s))
+      .filter((s: string) => !/[*?]/.test(s));
+
+    // 迁移后持久化，避免每次启动重复执行
+    if (migrated) {
+      await this.saveData(this.settings);
+    }
   }
 
   async saveSettings(): Promise<void> {

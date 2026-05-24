@@ -27,6 +27,7 @@ export const en: Record<string, string> = {
   "dropdown-empty": "No ignored items",
   "dropdown-section-folders": "Folders",
   "dropdown-section-files": "Files",
+  "dropdown-refine": "Type to narrow results",
 
   // Tags
   "tag-redundant": "Redundant",

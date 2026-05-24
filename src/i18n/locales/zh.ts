@@ -23,6 +23,7 @@ export const zh: Record<string, string> = {
   "dropdown-empty": "暂无忽略项",
   "dropdown-section-folders": "文件夹",
   "dropdown-section-files": "文件",
+  "dropdown-refine": "输入以缩小结果",
 
   // Tags
   "tag-redundant": "冗余",
