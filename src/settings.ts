@@ -201,7 +201,6 @@ function renderTreeNodes(
       });
     }
 
-
     if (node.children.length > 0) {
       renderTreeNodes(container, node.children, depth + 1, onDelete);
     }
@@ -297,7 +296,7 @@ export class SettingTab extends PluginSettingTab {
   }
 
   // ------------------------------------------------------------
-  //  冗余检测（★ normalizePath）
+  //  冗余检测
   // ------------------------------------------------------------
 
   private isRedundant(item: string, items: string[]): boolean {
@@ -334,6 +333,7 @@ export class SettingTab extends PluginSettingTab {
     inputSetting.controlEl.style.display = "flex";
     inputSetting.controlEl.style.gap = "4px";
     inputSetting.controlEl.style.alignItems = "center";
+    inputSetting.controlEl.style.position = "relative";
 
     const input = inputSetting.controlEl.createEl("input");
     input.type = "text";
@@ -346,7 +346,26 @@ export class SettingTab extends PluginSettingTab {
       });
     });
 
-    // ④ 已忽略列表
+    // ④ 下拉浮层（absolute，挂在 controlEl 内）
+    const dropdownEl = inputSetting.controlEl.createDiv();
+    dropdownEl.style.cssText = [
+      "display: none",
+      "position: absolute",
+      "top: 100%",
+      "left: 0",
+      "right: 0",
+      "margin-top: 4px",
+      "max-height: 280px",
+      "overflow-y: auto",
+      "background: var(--background-secondary)",
+      "border: 1px solid var(--background-modifier-border)",
+      "border-radius: 6px",
+      "box-shadow: 0 8px 24px rgba(0,0,0,0.4)",
+      "padding: 4px",
+      "z-index: 10",
+    ].join("; ");
+
+    // ⑤ 已忽略列表
     const listSetting = new Setting(containerEl);
     listSetting.infoEl.style.display = "none";
     listSetting.controlEl.style.width = "100%";
@@ -356,22 +375,6 @@ export class SettingTab extends PluginSettingTab {
     const listEl = listSetting.controlEl.createDiv();
     listEl.style.width = "100%";
     listEl.style.textAlign = "left";
-
-    // ⑤ 下拉浮层
-    const dropdownEl = document.createElement("div");
-    dropdownEl.style.cssText = [
-      "display: none",
-      "position: fixed",
-      "z-index: 99999",
-      "max-height: 280px",
-      "overflow-y: auto",
-      "background: var(--background-secondary)",
-      "border: 1px solid var(--background-modifier-border)",
-      "border-radius: 6px",
-      "box-shadow: 0 8px 24px rgba(0,0,0,0.4)",
-      "padding: 4px",
-    ].join("; ");
-    document.body.appendChild(dropdownEl);
 
     // --- 渲染已忽略列表 ---
     const renderList = (): void => {
@@ -408,30 +411,25 @@ export class SettingTab extends PluginSettingTab {
     };
     renderList();
 
-    // --- 定位下拉浮层 ---
-    const positionDropdown = (): void => {
-      const rect = input.getBoundingClientRect();
-      const vh = window.innerHeight;
-      const gap = 4;
-      const maxH = 280;
+    // --- 上下翻转检测 ---
+    const updateDropdownDirection = (): void => {
+      const rect = inputSetting.controlEl.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
 
-      const spaceBelow = vh - rect.bottom - gap;
-      const spaceAbove = rect.top - gap;
-
-      if (spaceBelow >= 150) {
-        dropdownEl.style.top = `${rect.bottom + gap}px`;
-        dropdownEl.style.maxHeight = `${Math.min(maxH, spaceBelow)}px`;
-      } else if (spaceAbove > spaceBelow) {
-        const h = Math.min(maxH, spaceAbove);
-        dropdownEl.style.top = `${rect.top - gap - h}px`;
-        dropdownEl.style.maxHeight = `${h}px`;
+      if (spaceBelow < 150 && spaceAbove > spaceBelow) {
+        dropdownEl.style.top = "auto";
+        dropdownEl.style.bottom = "100%";
+        dropdownEl.style.marginTop = "0";
+        dropdownEl.style.marginBottom = "4px";
+        dropdownEl.style.maxHeight = `${Math.min(280, Math.max(100, spaceAbove - 8))}px`;
       } else {
-        dropdownEl.style.top = `${rect.bottom + gap}px`;
-        dropdownEl.style.maxHeight = `${Math.max(100, spaceBelow)}px`;
+        dropdownEl.style.top = "100%";
+        dropdownEl.style.bottom = "auto";
+        dropdownEl.style.marginTop = "4px";
+        dropdownEl.style.marginBottom = "0";
+        dropdownEl.style.maxHeight = `${Math.min(280, Math.max(100, spaceBelow - 8))}px`;
       }
-
-      dropdownEl.style.left = `${rect.left}px`;
-      dropdownEl.style.width = `${rect.width}px`;
     };
 
     const closeDropdown = (): void => {
@@ -441,7 +439,7 @@ export class SettingTab extends PluginSettingTab {
 
     this._closeAllDropdowns.push(closeDropdown);
 
-    // --- 添加逻辑（★ normalizePath） ---
+    // --- 添加逻辑 ---
     const addItem = async (value: string): Promise<void> => {
       let trimmed = value.trim();
       if (!trimmed || trimmed === "/") return;
@@ -482,6 +480,19 @@ export class SettingTab extends PluginSettingTab {
         "transition: background 0.1s ease",
       ].join("; ");
 
+      opt.addEventListener("mouseenter", () => {
+        opt.style.background = "var(--background-modifier-hover)";
+      });
+      opt.addEventListener("mouseleave", () => {
+        opt.style.background = "";
+      });
+      opt.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        input.value = fullPath;
+        closeDropdown();
+        input.focus();
+      });
+
       if (isFolder) {
         const folderIcon = opt.createSpan();
         setIcon(folderIcon, "folder");
@@ -511,22 +522,9 @@ export class SettingTab extends PluginSettingTab {
             "color: var(--text-normal); font-weight: 600; font-family: var(--font-monospace);";
         }
       }
-
-      opt.addEventListener("mouseenter", () => {
-        opt.style.background = "var(--background-modifier-hover)";
-      });
-      opt.addEventListener("mouseleave", () => {
-        opt.style.background = "";
-      });
-      opt.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        input.value = fullPath;
-        closeDropdown();
-        input.focus();
-      });
     };
 
-    // --- 显示下拉（★ normalizePath 过滤输入） ---
+    // --- 显示下拉 ---
     const showDropdown = (): void => {
       this._closeAllDropdowns.forEach((fn) => {
         if (fn !== closeDropdown) fn();
@@ -554,7 +552,7 @@ export class SettingTab extends PluginSettingTab {
         return;
       }
 
-      positionDropdown();
+      updateDropdownDirection();
       dropdownEl.style.display = "block";
 
       if (filteredFolders.length > 0) {
@@ -590,23 +588,6 @@ export class SettingTab extends PluginSettingTab {
       }
     };
 
-    // document capture scroll 监听
-    const onScroll = (): void => {
-      if (dropdownEl.style.display !== "none") {
-        const rect = input.getBoundingClientRect();
-        if (rect.bottom < 0 || rect.top > window.innerHeight) {
-          closeDropdown();
-        } else {
-          positionDropdown();
-        }
-      }
-    };
-
-    document.addEventListener("scroll", onScroll, {
-      capture: true,
-      passive: true,
-    });
-
     // --- 事件监听 ---
     const onFocus = (): void => {
       requestAnimationFrame(() => showDropdown());
@@ -635,13 +616,11 @@ export class SettingTab extends PluginSettingTab {
       input.removeEventListener("input", onInput);
       input.removeEventListener("blur", onBlur);
       input.removeEventListener("keydown", onKeydown);
-      document.removeEventListener("scroll", onScroll, { capture: true });
-      dropdownEl.remove();
     });
   }
 
   // ------------------------------------------------------------
-  //  路径扫描（★ normalizePath 安全兜底）
+  //  路径扫描
   // ------------------------------------------------------------
 
   private scanFolderPaths(): string[] {
