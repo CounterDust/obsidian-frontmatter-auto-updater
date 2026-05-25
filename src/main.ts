@@ -4,7 +4,6 @@ import { t } from "./i18n";
 
 export default class FrontmatterAutoUpdater extends Plugin {
   settings!: PluginSettings;
-  private processing: Set<string> = new Set();
   private modifyTimers: Map<string, number> = new Map();
 
   async onload(): Promise<void> {
@@ -29,90 +28,43 @@ export default class FrontmatterAutoUpdater extends Plugin {
 
   private async handleModify(file: TFile): Promise<void> {
     if (file.extension !== "md") return;
-    if (this.processing.has(file.path)) return;
     if (this.isIgnored(file)) return;
-
+  
     clearTimeout(this.modifyTimers.get(file.path));
     this.modifyTimers.set(file.path, window.setTimeout(async () => {
       this.modifyTimers.delete(file.path);
-      if (this.processing.has(file.path)) return;
       await this.tryUpdate(file);
-    }, 300));
+    }, 3000));
   }
 
+
   private async tryUpdate(file: TFile): Promise<void> {
-    let content: string;
-    try {
-      const raw = await this.app.vault.cachedRead(file);
-      if (raw === undefined) return;
-      content = raw;
-    } catch {
-      return;
-    }
-
-    const lines = content.split("\n");
-    if (lines.length < 2 || (lines[0] ?? "").trim() !== "---") return;
-
-    let endIndex = -1;
-    for (let i = 1; i < lines.length; i++) {
-      if ((lines[i] ?? "").trim() === "---") {
-        endIndex = i;
-        break;
-      }
-    }
-    if (endIndex === -1) return;
-
-    // metadataCache 前置检测
     const cache = this.app.metadataCache.getFileCache(file);
-    if (
-      cache?.frontmatter &&
-      !(this.settings.fieldName in cache.frontmatter)
-    ) {
-      return;
-    }
+    if (!cache?.frontmatter) return;
+    if (!(this.settings.fieldName in cache.frontmatter)) return;
 
     const newDateValue = this.formatDate();
-    let fieldFound = false;
+    const currentValue = String(cache.frontmatter[this.settings.fieldName] ?? "").trim();
+    if (currentValue === newDateValue) return;
 
-    for (let i = 1; i < endIndex; i++) {
-      const line = lines[i] ?? "";
-      const match = line.match(/^(\s*)([\w-]+)(\s*:\s*)(.*)/);
-      if (!match) continue;
-
-      const indent = match[1] ?? "";
-      const key = match[2] ?? "";
-      const separator = match[3] ?? ": ";
-      const rawValue = match[4] ?? "";
-
-      if (key !== this.settings.fieldName) continue;
-
-      fieldFound = true;
-      const currentValue = rawValue.replace(/^['"]|['"]$/g, "").trim();
-      if (currentValue === newDateValue) return;
-
-      lines[i] = `${indent}${key}${separator}${newDateValue}`;
-      break;
-    }
-
-    if (!fieldFound) return;
-
-    const newContent = lines.join("\n");
-
-    this.processing.add(file.path);
+    let updated = false;
     try {
-      await this.app.vault.modify(file, newContent);
+      await this.app.fileManager.processFrontMatter(file, (fm) => {
+        if (!(this.settings.fieldName in fm)) return;
+        const current = String(fm[this.settings.fieldName] ?? "").trim();
+        if (current === newDateValue) return;
+        fm[this.settings.fieldName] = newDateValue;
+        updated = true;
+      });
 
-      if (this.settings.showNotice) {
+      if (updated && this.settings.showNotice) {
         this.showUpdateNotice(file);
       }
     } catch (e) {
       console.error(`[Frontmatter Auto Updater] write failed: ${file.path}`, e);
-    } finally {
-      setTimeout(() => {
-        this.processing.delete(file.path);
-      }, 200);
     }
   }
+
 
   // ------------------------------------------------------------
   //  通知
@@ -150,14 +102,15 @@ export default class FrontmatterAutoUpdater extends Plugin {
   private isIgnored(file: TFile): boolean {
     const filePath = normalizePath(file.path);
     for (const raw of this.settings.ignorePaths) {
-      const path = normalizePath(raw);
-      if (path.endsWith("/")) {
-        const dir = path.replace(/\/+$/, "");
+      // 不再对 raw 调用 normalizePath
+      // loadSettings 中已规范化且保留了尾部 "/"
+      if (raw.endsWith("/")) {
+        const dir = raw.replace(/\/+$/, "");
         if (filePath === dir || filePath.startsWith(dir + "/")) {
           return true;
         }
       } else {
-        if (filePath === path) {
+        if (filePath === raw) {
           return true;
         }
       }
@@ -213,9 +166,11 @@ export default class FrontmatterAutoUpdater extends Plugin {
     }
 
     // 统一规范化路径
-    this.settings.ignorePaths = this.settings.ignorePaths.map((s: string) =>
-      normalizePath(s)
-    );
+    this.settings.ignorePaths = this.settings.ignorePaths.map((s: string) => {
+      const hadSlash = s.endsWith("/");
+      const n = normalizePath(s);
+      return hadSlash && !n.endsWith("/") ? n + "/" : n;
+    });
 
     // 迁移后持久化，避免每次启动重复执行
     if (migrated) {
