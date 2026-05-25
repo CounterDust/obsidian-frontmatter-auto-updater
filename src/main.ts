@@ -4,6 +4,7 @@ import { t } from "./i18n";
 
 export default class FrontmatterAutoUpdater extends Plugin {
   settings!: PluginSettings;
+  private processing: Set<string> = new Set();
   private modifyTimers: Map<string, number> = new Map();
 
   async onload(): Promise<void> {
@@ -28,15 +29,16 @@ export default class FrontmatterAutoUpdater extends Plugin {
 
   private async handleModify(file: TFile): Promise<void> {
     if (file.extension !== "md") return;
+    if (this.processing.has(file.path)) return;
     if (this.isIgnored(file)) return;
-  
+
     clearTimeout(this.modifyTimers.get(file.path));
     this.modifyTimers.set(file.path, window.setTimeout(async () => {
       this.modifyTimers.delete(file.path);
+      if (this.processing.has(file.path)) return;
       await this.tryUpdate(file);
-    }, 3000));
+    }, 2500));
   }
-
 
   private async tryUpdate(file: TFile): Promise<void> {
     const cache = this.app.metadataCache.getFileCache(file);
@@ -47,8 +49,9 @@ export default class FrontmatterAutoUpdater extends Plugin {
     const currentValue = String(cache.frontmatter[this.settings.fieldName] ?? "").trim();
     if (currentValue === newDateValue) return;
 
-    let updated = false;
+    this.processing.add(file.path);
     try {
+      let updated = false;
       await this.app.fileManager.processFrontMatter(file, (fm) => {
         if (!(this.settings.fieldName in fm)) return;
         const current = String(fm[this.settings.fieldName] ?? "").trim();
@@ -62,9 +65,12 @@ export default class FrontmatterAutoUpdater extends Plugin {
       }
     } catch (e) {
       console.error(`[Frontmatter Auto Updater] write failed: ${file.path}`, e);
+    } finally {
+      setTimeout(() => {
+        this.processing.delete(file.path);
+      }, 200);
     }
   }
-
 
   // ------------------------------------------------------------
   //  通知
@@ -96,14 +102,12 @@ export default class FrontmatterAutoUpdater extends Plugin {
   }
 
   // ------------------------------------------------------------
-  //  忽略判断（★ normalizePath）
+  //  忽略判断
   // ------------------------------------------------------------
 
   private isIgnored(file: TFile): boolean {
     const filePath = normalizePath(file.path);
     for (const raw of this.settings.ignorePaths) {
-      // 不再对 raw 调用 normalizePath
-      // loadSettings 中已规范化且保留了尾部 "/"
       if (raw.endsWith("/")) {
         const dir = raw.replace(/\/+$/, "");
         if (filePath === dir || filePath.startsWith(dir + "/")) {
@@ -131,7 +135,7 @@ export default class FrontmatterAutoUpdater extends Plugin {
   }
 
   // ------------------------------------------------------------
-  //  设置持久化（★ normalizePath + 迁移后持久化）
+  //  设置持久化
   // ------------------------------------------------------------
 
   async loadSettings(): Promise<void> {
@@ -165,7 +169,7 @@ export default class FrontmatterAutoUpdater extends Plugin {
       migrated = true;
     }
 
-    // 统一规范化路径
+    // 统一规范化路径，保留尾部 "/"
     this.settings.ignorePaths = this.settings.ignorePaths.map((s: string) => {
       const hadSlash = s.endsWith("/");
       const n = normalizePath(s);
@@ -174,11 +178,9 @@ export default class FrontmatterAutoUpdater extends Plugin {
 
     // 迁移后持久化，避免每次启动重复执行
     if (migrated) {
-      // 清理 glob 模式残留（仅迁移时）
       this.settings.ignorePaths = this.settings.ignorePaths.filter(
         (s: string) => !/[*?]/.test(s)
       );
-      // 清除旧字段，防止下次加载时重复迁移
       delete (this.settings as any).ignoreFolders;
       delete (this.settings as any).ignoreFiles;
       await this.saveData(this.settings);
